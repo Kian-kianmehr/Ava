@@ -1,0 +1,81 @@
+services:
+  - type: web
+    name: ava-api-gateway
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/api-gateway/Dockerfile
+    dockerContext: backend/services/api-gateway
+    autoDeploy: true
+    envVars:
+      - key: AUTH_SERVICE_URL
+        fromService:
+          name: ava-auth-service
+          type: web
+          property: hostport
+      - key: PODCAST_SERVICE_URL
+        fromService:
+          name: ava-podcast-service
+          type: web
+          property: hostport
+      - key: VOICE_SERVICE_URL
+        fromService:
+          name: ava-voices-service
+          type: web
+          property: hostport
+      - key: SOURCE_SERVICE_URL
+        fromService:
+          name: ava-sources-service
+          type: web
+          property: hostport
+      - key: GENERATION_SERVICE_URL
+        fromService:
+          name: ava-generation-service
+          type: web
+          property: hostport
+  - type: web
+    name: ava-auth-service
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/auth-service/Dockerfile
+    dockerContext: backend/services/auth-service
+    autoDeploy: true
+  - type: web
+    name: ava-podcast-service
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/podcast-service/Dockerfile
+    dockerContext: backend/services/podcast-service
+    autoDeploy: true
+  - type: web
+    name: ava-voices-service
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/voices-service/Dockerfile
+    dockerContext: backend/services/voices-service
+    autoDeploy: true
+  - type: web
+    name: ava-sources-service
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/sources-service/Dockerfile
+    dockerContext: backend/services/sources-service
+    autoDeploy: true
+  - type: web
+    name: ava-generation-service
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/generation-service/Dockerfile
+    dockerContext: backend/services/generation-service
+    autoDeploy: true

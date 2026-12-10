@@ -1,0 +1,43 @@
+services:
+  api-gateway:
+    build: ./services/api-gateway
+    environment:
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8001}
+      PODCAST_SERVICE_URL: ${PODCAST_SERVICE_URL:-http://podcast-service:8002}
+      VOICE_SERVICE_URL: ${VOICE_SERVICE_URL:-http://voices-service:8003}
+      SOURCE_SERVICE_URL: ${SOURCE_SERVICE_URL:-http://sources-service:8004}
+      GENERATION_SERVICE_URL: ${GENERATION_SERVICE_URL:-http://generation-service:8005}
+    ports:
+      - "${AVA_GATEWAY_PORT:-8000}:8000"
+    depends_on:
+      - auth-service
+      - podcast-service
+      - voices-service
+      - sources-service
+      - generation-service
+    restart: unless-stopped
+
+  auth-service:
+    build: ./services/auth-service
+    expose: ["8001"]
+    restart: unless-stopped
+
+  podcast-service:
+    build: ./services/podcast-service
+    expose: ["8002"]
+    restart: unless-stopped
+
+  voices-service:
+    build: ./services/voices-service
+    expose: ["8003"]
+    restart: unless-stopped
+
+  sources-service:
+    build: ./services/sources-service
+    expose: ["8004"]
+    restart: unless-stopped
+
+  generation-service:
+    build: ./services/generation-service
+    expose: ["8005"]
+    restart: unless-stopped
