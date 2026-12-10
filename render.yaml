@@ -1,0 +1,66 @@
+services:
+  - type: web
+    name: ava-api-gateway
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/api-gateway/Dockerfile
+    dockerContext: backend/services/api-gateway
+    autoDeploy: true
+    envVars:
+      - key: AUTH_SERVICE_URL
+        value: http://auth-service:8001
+      - key: PODCAST_SERVICE_URL
+        value: http://podcast-service:8002
+      - key: VOICE_SERVICE_URL
+        value: http://voices-service:8003
+      - key: SOURCE_SERVICE_URL
+        value: http://sources-service:8004
+      - key: GENERATION_SERVICE_URL
+        value: http://generation-service:8005
+  - type: pserv
+    name: auth-service
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/auth-service/Dockerfile
+    dockerContext: backend/services/auth-service
+    autoDeploy: true
+  - type: pserv
+    name: podcast-service
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/podcast-service/Dockerfile
+    dockerContext: backend/services/podcast-service
+    autoDeploy: true
+  - type: pserv
+    name: voices-service
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/voices-service/Dockerfile
+    dockerContext: backend/services/voices-service
+    autoDeploy: true
+  - type: pserv
+    name: sources-service
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/sources-service/Dockerfile
+    dockerContext: backend/services/sources-service
+    autoDeploy: true
+  - type: pserv
+    name: generation-service
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: backend/microservices-foundation-pr7
+    dockerfilePath: backend/services/generation-service/Dockerfile
+    dockerContext: backend/services/generation-service
+    autoDeploy: true
