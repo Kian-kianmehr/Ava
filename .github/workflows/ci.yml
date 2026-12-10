@@ -23,5 +23,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r backend/requirements-test.txt
-      - run: pytest backend/tests
+      - run: PYTHONPATH=. pytest backend/tests
       - run: docker compose --env-file backend/.env.example -f backend/docker-compose.yml config
