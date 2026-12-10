@@ -5,12 +5,16 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
 
+def service_url(name: str, default: str) -> str:
+    value = os.getenv(name, default).rstrip("/")
+    return value if "://" in value else f"http://{value}"
+
 SERVICES = {
-    "auth": os.getenv("AUTH_SERVICE_URL", "http://auth-service:8001"),
-    "podcasts": os.getenv("PODCAST_SERVICE_URL", "http://podcast-service:8002"),
-    "voices": os.getenv("VOICE_SERVICE_URL", "http://voices-service:8003"),
-    "sources": os.getenv("SOURCE_SERVICE_URL", "http://sources-service:8004"),
-    "generation": os.getenv("GENERATION_SERVICE_URL", "http://generation-service:8005"),
+    "auth": service_url("AUTH_SERVICE_URL", "http://auth-service:8001"),
+    "podcasts": service_url("PODCAST_SERVICE_URL", "http://podcast-service:8002"),
+    "voices": service_url("VOICE_SERVICE_URL", "http://voices-service:8003"),
+    "sources": service_url("SOURCE_SERVICE_URL", "http://sources-service:8004"),
+    "generation": service_url("GENERATION_SERVICE_URL", "http://generation-service:8005"),
 }
 client: httpx.AsyncClient | None = None
 
