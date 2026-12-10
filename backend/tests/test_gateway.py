@@ -1,7 +1,12 @@
+import importlib.util
+from pathlib import Path
 from fastapi.testclient import TestClient
-from backend.services.api_gateway.app import main as gateway
+
+def load_app(name, path):
+ spec=importlib.util.spec_from_file_location(name,Path(__file__).resolve().parents[1]/path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+gateway=load_app('ava_gateway','services/api-gateway/app/main.py')
 class FakeResponse:
- status_code=200;content=b'{"voices":[]}'
+ status_code=200;content=b'{\"voices\":[]}'
  headers={'content-type':'application/json'}
 def test_gateway_routes_to_service(monkeypatch):
  class FakeClient:
