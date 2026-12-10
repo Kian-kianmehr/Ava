@@ -1,4 +1,6 @@
-/// <reference types="vitest" />\n// @vitest-environment jsdom\nimport { afterEach, describe, expect, it, vi } from "vitest";
+/// <reference types="vitest" />
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 describe("Ava API client", () => {
  it("parses voice catalog JSON from Gateway", async () => {
