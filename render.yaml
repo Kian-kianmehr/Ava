@@ -10,55 +10,65 @@ services:
     autoDeploy: true
     envVars:
       - key: AUTH_SERVICE_URL
-        value: http://auth-service:8001
+        fromService:
+          name: ava-auth-service
+          type: url
       - key: PODCAST_SERVICE_URL
-        value: http://podcast-service:8002
+        fromService:
+          name: ava-podcast-service
+          type: url
       - key: VOICE_SERVICE_URL
-        value: http://voices-service:8003
+        fromService:
+          name: ava-voices-service
+          type: url
       - key: SOURCE_SERVICE_URL
-        value: http://sources-service:8004
+        fromService:
+          name: ava-sources-service
+          type: url
       - key: GENERATION_SERVICE_URL
-        value: http://generation-service:8005
-  - type: pserv
-    name: auth-service
+        fromService:
+          name: ava-generation-service
+          type: url
+  - type: web
+    name: ava-auth-service
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     branch: backend/microservices-foundation-pr7
     dockerfilePath: backend/services/auth-service/Dockerfile
     dockerContext: backend/services/auth-service
     autoDeploy: true
-  - type: pserv
-    name: podcast-service
+  - type: web
+    name: ava-podcast-service
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     branch: backend/microservices-foundation-pr7
     dockerfilePath: backend/services/podcast-service/Dockerfile
     dockerContext: backend/services/podcast-service
     autoDeploy: true
-  - type: pserv
-    name: voices-service
+  - type: web
+    name: ava-voices-service
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     branch: backend/microservices-foundation-pr7
     dockerfilePath: backend/services/voices-service/Dockerfile
     dockerContext: backend/services/voices-service
     autoDeploy: true
-  - type: pserv
-    name: sources-service
+  - type: web
+    name: ava-sources-service
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     branch: backend/microservices-foundation-pr7
     dockerfilePath: backend/services/sources-service/Dockerfile
     dockerContext: backend/services/sources-service
     autoDeploy: true
-  - type: pserv
-    name: generation-service
+  - type: web
+    name: ava-generation-service
     runtime: docker
-    plan: starter
+    plan: free
     region: frankfurt
     branch: backend/microservices-foundation-pr7
     dockerfilePath: backend/services/generation-service/Dockerfile
