@@ -1,16 +1,38 @@
-from fastapi import FastAPI
-
-app = FastAPI(title="Ava Podcast Service", version="0.1.0")
-
-@app.get("/health")
-async def health():
-    return {"service": "podcast-service", "status": "ok"}
-
-@app.get("/contract")
-async def contract():
-    return {
-        "service": "podcasts",
-        "planned_endpoints": ["POST /projects", "GET /projects", "GET /projects/{id}", "PATCH /projects/{id}", "DELETE /projects/{id}"],
-        "owns": ["podcast project metadata", "user configuration", "project lifecycle"],
-        "status": "contract-first",
-    }
+import json,os,sqlite3,time,uuid
+from pathlib import Path
+from fastapi import FastAPI,HTTPException,Header
+from pydantic import BaseModel,Field
+DB=os.getenv('PODCAST_DB_PATH','/data/ava-podcasts.sqlite3')
+def db():
+ Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; c.execute('CREATE TABLE IF NOT EXISTS podcasts(id TEXT PRIMARY KEY,user_id TEXT,topic TEXT,title TEXT,duration INTEGER,format TEXT,tone TEXT,audience TEXT,speakers INTEGER,voice_id TEXT,sources TEXT,status TEXT,script TEXT,audio_url TEXT,created_at INTEGER)'); return c
+def owner(auth):return auth.removeprefix('Bearer ')[:100] or 'guest'
+class Project(BaseModel): topic:str=Field(min_length=2,max_length=1000); duration_minutes:int=Field(ge=20,le=60); format:str='گفت‌وگو'; tone:str='هوشمند و خودمانی'; audience:str='علاقه‌مندان کنجکاو'; speakers:int=Field(default=2,ge=1,le=3); voice_id:str='fa-default'; sources:list[str]=[]
+app=FastAPI(title='Ava Podcast Service',version='1.0')
+@app.get('/health')
+def health():return {'service':'podcast-service','status':'ok'}
+@app.post('/projects',status_code=201)
+def create(b:Project,authorization:str=Header(default='')):
+ pid=str(uuid.uuid4()); now=int(time.time())
+ with db() as c:c.execute('INSERT INTO podcasts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(pid,owner(authorization),b.topic,b.topic,b.duration_minutes,b.format,b.tone,b.audience,b.speakers,b.voice_id,json.dumps(b.sources,ensure_ascii=False),'draft',None,None,now))
+ return {'id':pid,'title':b.topic,'topic':b.topic,'duration_minutes':b.duration_minutes,'format':b.format,'tone':b.tone,'audience':b.audience,'speakers':b.speakers,'voice_id':b.voice_id,'sources':b.sources,'status':'draft','created_at':now}
+@app.get('/projects')
+def listing(authorization:str=Header(default='')):
+ with db() as c:rows=c.execute('SELECT id,title,topic,duration,status,created_at,audio_url,script FROM podcasts WHERE user_id=? ORDER BY created_at DESC',(owner(authorization),)).fetchall()
+ return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script']} for r in rows]}
+@app.get('/projects/{pid}')
+def get(pid:str,authorization:str=Header(default='')):
+ with db() as c:r=c.execute('SELECT * FROM podcasts WHERE id=? AND user_id=?',(pid,owner(authorization))).fetchone()
+ if not r:raise HTTPException(404,'پادکست پیدا نشد')
+ return dict(r)
+@app.patch('/projects/{pid}')
+def patch(pid:str,b:dict,authorization:str=Header(default='')):
+ vals={k:v for k,v in b.items() if k in {'title','status','script','audio_url'}}
+ if not vals:raise HTTPException(400,'فیلد قابل ویرایشی ارسال نشده')
+ with db() as c:c.execute('UPDATE podcasts SET '+','.join(k+'=?' for k in vals)+' WHERE id=? AND user_id=?',(*vals.values(),pid,owner(authorization)))
+ return get(pid,authorization)
+@app.delete('/projects/{pid}',status_code=204)
+def delete(pid:str,authorization:str=Header(default='')):
+ with db() as c:cur=c.execute('DELETE FROM podcasts WHERE id=? AND user_id=?',(pid,owner(authorization)))
+ if not cur.rowcount:raise HTTPException(404,'پادکست پیدا نشد')
+@app.get('/contract')
+def contract():return {'service':'podcasts','implemented':['POST /projects','GET /projects','GET /projects/{id}','PATCH /projects/{id}','DELETE /projects/{id}'],'status':'implemented'}

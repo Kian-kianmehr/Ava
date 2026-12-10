@@ -1,37 +1,21 @@
-# Ava Backend — Microservices Foundation
-
-Ava backend is being built as independently deployable services. This PR establishes the service boundaries, local orchestration, gateway routing, and health endpoints. It is intentionally the infrastructure/API foundation—not a fake podcast-generation implementation.
-
-## Services
-
-- **API Gateway** — single frontend entry point; routes requests to internal services.
-- **Auth** — identity and token lifecycle (initial service boundary; endpoints to follow).
-- **Podcast** — podcast projects, configuration, and lifecycle (initial service boundary).
-- **Voices** — voice catalog and provider abstraction (initial service boundary).
-- **Sources** — source material ingestion and metadata (initial service boundary).
-- **Generation** — orchestration boundary for audio generation (provider integration not implemented yet).
-
-Each service has its own folder, Dockerfile, environment, and health endpoint. Internal services are not exposed directly to the host; only the gateway is.
+# Ava backend
+FastAPI microservices: Gateway, Auth, Podcasts, Sources, Voices, Generation. The browser only calls Gateway.
 
 ## Run locally
+`cp backend/.env.example backend/.env`
+`docker compose --env-file backend/.env -f backend/docker-compose.yml up --build`
+Gateway docs: http://localhost:8000/docs
 
-```bash
-cp .env.example .env
-docker compose -f backend/docker-compose.yml up --build
-```
+## API
+- `/auth/register`, `/auth/login`, `/auth/me`
+- `/podcasts/projects` CRUD
+- `/sources/sources` CRUD/list
+- `/voices/catalog`, `/voices/providers`
+- `/generation/jobs`, `/generation/jobs/{id}`, `/generation/jobs/{id}/cancel`, `/generation/jobs/{id}/audio`
 
-Gateway: http://localhost:8000  
-Health: http://localhost:8000/health  
-OpenAPI: http://localhost:8000/docs
+## Real generation
+Generation creates a persisted job, calls OpenAI Chat Completions to produce a Persian script, then ElevenLabs text-to-speech to produce an MP3. Configure `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, and `ELEVENLABS_VOICE_ID`; optional male voice and model settings are documented in `.env.example`. Missing credentials cause a clear failed job; no fake output is presented as completed.
 
-## Architecture principles
+SQLite databases and MP3s use `/data`. Production must mount durable storage or configure a durable database/object-storage adapter. Existing Render free services currently have no persistent disk attached, so container-local SQLite and audio are not durable across service replacement.
 
-- Services own their data and API contracts; avoid cross-service database writes.
-- Gateway is the public edge; service-to-service traffic uses Docker DNS.
-- Async work (audio generation, source processing) should use a queue and job status API, not block HTTP requests.
-- Provider credentials stay server-side in environment/secrets, never in the browser.
-- Add authentication, persistence, observability, and real provider adapters in subsequent steps.
-
-## Current limitations
-
-This foundation only exposes service health and gateway routing. Podcast persistence, user auth, voice provider integrations, source processing, and actual audio generation are not implemented yet.
+Auth currently issues HMAC-signed bearer tokens. Gateway forwards the Authorization header. Before public launch, add shared signature verification at Gateway and independent service-level user ownership checks. Provider secrets belong only in backend environment settings.

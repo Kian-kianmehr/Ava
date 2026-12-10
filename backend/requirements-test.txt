@@ -1,0 +1,1 @@
+fastapi==0.115.6\nhttpx==0.28.1\nemail-validator==2.2.0\npytest==8.3.4\n

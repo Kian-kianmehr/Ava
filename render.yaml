@@ -1,81 +1,111 @@
 services:
+  - type: static
+    name: ava-podcast-maker
+    branch: integration/frontend-backend-generation
+    buildCommand: npm install && npm run build
+    publishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://ava-api-gateway-4vux.onrender.com
   - type: web
-    name: ava-api-gateway
+    name: ava-api-gateway-4vux
     runtime: docker
     plan: free
     region: frankfurt
-    branch: backend/microservices-foundation-pr7
+    branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/api-gateway/Dockerfile
     dockerContext: backend/services/api-gateway
     autoDeploy: true
     envVars:
       - key: AUTH_SERVICE_URL
-        fromService:
-          name: ava-auth-service
-          type: web
-          property: hostport
+        fromService: { name: ava-auth-service-4vux, type: web, property: hostport }
       - key: PODCAST_SERVICE_URL
-        fromService:
-          name: ava-podcast-service
-          type: web
-          property: hostport
+        fromService: { name: ava-podcast-service-4vux, type: web, property: hostport }
       - key: VOICE_SERVICE_URL
-        fromService:
-          name: ava-voices-service
-          type: web
-          property: hostport
+        fromService: { name: ava-voices-service-4vux, type: web, property: hostport }
       - key: SOURCE_SERVICE_URL
-        fromService:
-          name: ava-sources-service
-          type: web
-          property: hostport
+        fromService: { name: ava-sources-service-4vux, type: web, property: hostport }
       - key: GENERATION_SERVICE_URL
-        fromService:
-          name: ava-generation-service
-          type: web
-          property: hostport
+        fromService: { name: ava-generation-service-4vux, type: web, property: hostport }
+      - key: CORS_ORIGINS
+        value: https://ava-podcast-maker.onrender.com,http://localhost:5173
   - type: web
-    name: ava-auth-service
+    name: ava-auth-service-4vux
     runtime: docker
     plan: free
     region: frankfurt
-    branch: backend/microservices-foundation-pr7
+    branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/auth-service/Dockerfile
     dockerContext: backend/services/auth-service
     autoDeploy: true
+    envVars:
+      - key: AUTH_DB_PATH
+        value: /data/auth.sqlite3
+      - key: JWT_SECRET
+        sync: false
   - type: web
-    name: ava-podcast-service
+    name: ava-podcast-service-4vux
     runtime: docker
     plan: free
     region: frankfurt
-    branch: backend/microservices-foundation-pr7
+    branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/podcast-service/Dockerfile
     dockerContext: backend/services/podcast-service
     autoDeploy: true
+    envVars:
+      - key: PODCAST_DB_PATH
+        value: /data/podcasts.sqlite3
   - type: web
-    name: ava-voices-service
+    name: ava-voices-service-4vux
     runtime: docker
     plan: free
     region: frankfurt
-    branch: backend/microservices-foundation-pr7
+    branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/voices-service/Dockerfile
     dockerContext: backend/services/voices-service
     autoDeploy: true
+    envVars:
+      - key: ELEVENLABS_VOICE_ID
+        sync: false
+      - key: ELEVENLABS_MALE_VOICE_ID
+        sync: false
   - type: web
-    name: ava-sources-service
+    name: ava-sources-service-4vux
     runtime: docker
     plan: free
     region: frankfurt
-    branch: backend/microservices-foundation-pr7
+    branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/sources-service/Dockerfile
     dockerContext: backend/services/sources-service
     autoDeploy: true
+    envVars:
+      - key: SOURCES_DB_PATH
+        value: /data/sources.sqlite3
   - type: web
-    name: ava-generation-service
+    name: ava-generation-service-4vux
     runtime: docker
     plan: free
     region: frankfurt
-    branch: backend/microservices-foundation-pr7
+    branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/generation-service/Dockerfile
     dockerContext: backend/services/generation-service
     autoDeploy: true
+    envVars:
+      - key: GENERATION_DB_PATH
+        value: /data/jobs.sqlite3
+      - key: AUDIO_STORAGE_DIR
+        value: /data/audio
+      - key: PODCAST_SERVICE_URL
+        fromService: { name: ava-podcast-service-4vux, type: web, property: hostport }
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: ELEVENLABS_VOICE_ID
+        sync: false
+      - key: ELEVENLABS_MALE_VOICE_ID
+        sync: false
+      - key: ELEVENLABS_MODEL
+        value: eleven_multilingual_v2
