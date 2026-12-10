@@ -2,7 +2,8 @@ import asyncio,json,os,sqlite3,time,uuid
 from pathlib import Path
 import httpx
 from fastapi import FastAPI,HTTPException,BackgroundTasks
-from fastapi.responses import FileResponse\nfrom fastapi import Header
+from fastapi.responses import FileResponse
+from fastapi import Header
 from pydantic import BaseModel,Field
 DB=os.getenv('GENERATION_DB_PATH','/data/ava-jobs.sqlite3'); AUDIO_DIR=Path(os.getenv('AUDIO_STORAGE_DIR','/data/audio'));AUDIO_DIR.mkdir(parents=True,exist_ok=True)
 def db():
