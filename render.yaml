@@ -12,23 +12,28 @@ services:
       - key: AUTH_SERVICE_URL
         fromService:
           name: ava-auth-service
-          type: url
+          type: web
+          property: hostport
       - key: PODCAST_SERVICE_URL
         fromService:
           name: ava-podcast-service
-          type: url
+          type: web
+          property: hostport
       - key: VOICE_SERVICE_URL
         fromService:
           name: ava-voices-service
-          type: url
+          type: web
+          property: hostport
       - key: SOURCE_SERVICE_URL
         fromService:
           name: ava-sources-service
-          type: url
+          type: web
+          property: hostport
       - key: GENERATION_SERVICE_URL
         fromService:
           name: ava-generation-service
-          type: url
+          type: web
+          property: hostport
   - type: web
     name: ava-auth-service
     runtime: docker
