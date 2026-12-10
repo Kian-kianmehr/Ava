@@ -15,6 +15,7 @@ services:
     branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/api-gateway/Dockerfile
     dockerContext: backend/services/api-gateway
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: AUTH_SERVICE_URL
@@ -37,6 +38,7 @@ services:
     branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/auth-service/Dockerfile
     dockerContext: backend/services/auth-service
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: AUTH_DB_PATH
@@ -51,6 +53,7 @@ services:
     branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/podcast-service/Dockerfile
     dockerContext: backend/services/podcast-service
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: PODCAST_DB_PATH
@@ -63,6 +66,7 @@ services:
     branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/voices-service/Dockerfile
     dockerContext: backend/services/voices-service
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: ELEVENLABS_VOICE_ID
@@ -77,6 +81,7 @@ services:
     branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/sources-service/Dockerfile
     dockerContext: backend/services/sources-service
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: SOURCES_DB_PATH
@@ -89,6 +94,7 @@ services:
     branch: integration/frontend-backend-generation
     dockerfilePath: backend/services/generation-service/Dockerfile
     dockerContext: backend/services/generation-service
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: GENERATION_DB_PATH

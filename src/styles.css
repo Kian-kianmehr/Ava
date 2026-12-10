@@ -37,3 +37,5 @@
 @keyframes captionpulse{50%{text-shadow:0 0 12px #00e5ff;opacity:.65}}
 .neural-interactive:active .orbit,.neural-interactive:active .network-mark-large{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.neural-interactive .art-grid,.neural-interactive .orbit,.neural-interactive .sound-object,.neural-interactive .network-mark-large,.neural-interactive .network-nodes,.neural-interactive .network-flow,.neural-interactive .floating-tag,.neural-interactive .art-caption span{animation:none!important}}
+
+.recent-podcasts{grid-column:1/-1;display:flex;flex-direction:column;gap:10px;padding:20px 24px;border:1px solid var(--line,#e6e2ee);border-radius:20px;background:var(--panel,#fff)}.recent-podcasts>b{font-size:15px;margin-bottom:4px}.recent-podcasts>button{display:flex;justify-content:space-between;align-items:center;text-align:right;padding:10px 12px;border-radius:12px;background:rgba(120,100,170,.07);color:inherit;border:0;cursor:pointer}.recent-podcasts small{opacity:.7}.notice audio{display:block;width:100%;margin:12px 0}.notice details{margin-top:12px;text-align:right}.error-notice{border-color:#e4a0a0;color:#9e3030}
