@@ -20,8 +20,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const api = {
- register: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/register", post({ email, password })),
- login: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })),
+ register: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/register", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
+ login: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
  me: () => request<{ id: string; email: string }>("/auth/me"),
  voices: () => request<{ voices: Voice[] }>("/voices/catalog"),
  podcasts: () => request<{ podcasts: Podcast[] }>("/podcasts/projects"),
