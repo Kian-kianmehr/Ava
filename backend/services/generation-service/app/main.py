@@ -1,15 +1,92 @@
-from fastapi import FastAPI, HTTPException
-
-app = FastAPI(title="Ava Generation Service", version="0.1.0")
-
-@app.get("/health")
-async def health():
-    return {"service": "generation-service", "status": "ok", "provider_connected": False}
-
-@app.get("/contract")
-async def contract():
-    return {"service": "generation", "planned_endpoints": ["POST /jobs", "GET /jobs/{job_id}", "POST /jobs/{job_id}/cancel"], "status": "provider-adapter-and-queue-not-connected"}
-
-@app.post("/jobs", status_code=501)
-async def create_job():
-    raise HTTPException(status_code=501, detail="Audio generation provider is not configured yet. This endpoint will be enabled after provider and queue integration.")
+import json, os, sqlite3, time, uuid
+from pathlib import Path
+import httpx
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+DB=os.getenv('GENERATION_DB_PATH','/data/ava-jobs.sqlite3')
+AUDIO_DIR=Path(os.getenv('AUDIO_STORAGE_DIR','/data/audio')); AUDIO_DIR.mkdir(parents=True,exist_ok=True)
+def db():
+ Path(DB).parent.mkdir(parents=True,exist_ok=True)
+ c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
+ c.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,status TEXT,progress INTEGER,message TEXT,request TEXT,podcast_id TEXT,script TEXT,audio_file TEXT,error TEXT,created_at INTEGER,updated_at INTEGER)')
+ return c
+class JobRequest(BaseModel):
+ topic:str=Field(min_length=2,max_length=1000); duration_minutes:int=Field(ge=20,le=60)
+ format:str='گفت‌وگو'; tone:str='هوشمند و خودمانی'; audience:str='علاقه‌مندان کنجکاو'
+ speakers:int=Field(default=2,ge=1,le=3); voice_id:str='fa-default'; sources:list[str]=[]; podcast_id:str|None=None
+async def script_provider(req):
+ key=os.getenv('OPENAI_API_KEY')
+ if not key: raise RuntimeError('OPENAI_API_KEY برای تولید متن واقعی تنظیم نشده است')
+ words=req['duration_minutes']*115
+ prompt='Write a long coherent Persian spoken podcast script around '+str(words)+' words. Topic: '+req['topic']+'. Format: '+req['format']+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. Speakers: '+str(req['speakers'])+'. Source notes: '+str(req.get('sources',[]))+'. Include an engaging opening, detailed educational body, natural transitions and conclusion. Return only spoken script in Persian.'
+ async with httpx.AsyncClient(timeout=240) as c:
+  r=await c.post('https://api.openai.com/v1/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':os.getenv('OPENAI_MODEL','gpt-4o-mini'),'messages':[{'role':'user','content':prompt}],'temperature':0.65})
+  r.raise_for_status(); return r.json()['choices'][0]['message']['content']
+async def audio_provider(script,voice_id):
+ key=os.getenv('ELEVENLABS_API_KEY'); voice=os.getenv('ELEVENLABS_MALE_VOICE_ID') if voice_id=='fa-male' else os.getenv('ELEVENLABS_VOICE_ID')
+ if not key or not voice: raise RuntimeError('ELEVENLABS_API_KEY و ELEVENLABS_VOICE_ID برای تولید صوت لازم هستند')
+ chunks=[]; current=''
+ for paragraph in script.splitlines():
+  if len(current)+len(paragraph)>3800 and current: chunks.append(current); current=paragraph
+  else: current=(current+' '+paragraph).strip()
+ if current: chunks.append(current)
+ output=[]
+ async with httpx.AsyncClient(timeout=600) as c:
+  for chunk in chunks:
+   r=await c.post('https://api.elevenlabs.io/v1/text-to-speech/'+voice,headers={'xi-api-key':key,'Accept':'audio/mpeg','Content-Type':'application/json'},json={'text':chunk,'model_id':os.getenv('ELEVENLABS_MODEL','eleven_multilingual_v2'),'voice_settings':{'stability':0.45,'similarity_boost':0.75}})
+   r.raise_for_status(); output.append(r.content)
+ return b''.join(output)
+def cancelled(jid):
+ with db() as c: r=c.execute('SELECT status FROM jobs WHERE id=?',(jid,)).fetchone()
+ return bool(r and r['status']=='cancelled')
+async def process(jid):
+ with db() as c:
+  c.execute("UPDATE jobs SET status='processing',progress=5,message='در حال نوشتن متن پادکست',updated_at=? WHERE id=?",(int(time.time()),jid))
+  row=c.execute('SELECT request FROM jobs WHERE id=?',(jid,)).fetchone()
+ req=json.loads(row['request'])
+ try:
+  script=await script_provider(req)
+  with db() as c: c.execute('UPDATE jobs SET progress=50,message=?,script=?,updated_at=? WHERE id=?',('متن آماده شد؛ در حال تولید صوت',script,int(time.time()),jid))
+  if cancelled(jid): return
+  audio=await audio_provider(script,req['voice_id'])
+  if cancelled(jid): return
+  file=AUDIO_DIR/(jid+'.mp3'); file.write_bytes(audio)
+  if req.get('podcast_id') and os.getenv('PODCAST_SERVICE_URL'):
+   async with httpx.AsyncClient(timeout=30) as c:
+    r=await c.patch(os.getenv('PODCAST_SERVICE_URL').rstrip('/')+'/projects/'+req['podcast_id'],json={'status':'completed','script':script,'audio_url':'/generation/jobs/'+jid+'/audio'},headers={'Authorization':req.get('authorization','')})
+    r.raise_for_status()
+  req.pop('authorization',None)
+  with db() as c: c.execute("UPDATE jobs SET status='completed',progress=100,message='پادکست آماده پخش است',audio_file=?,request=?,updated_at=? WHERE id=?",(str(file),json.dumps(req,ensure_ascii=False),int(time.time()),jid))
+ except Exception as e:
+  req.pop('authorization',None)
+  with db() as c: c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",(str(e)[:1000],json.dumps(req,ensure_ascii=False),int(time.time()),jid))
+app=FastAPI(title='Ava Generation Service',version='1.0')
+@app.get('/health')
+def health(): return {'service':'generation-service','status':'ok','provider_connected':bool(os.getenv('OPENAI_API_KEY') and os.getenv('ELEVENLABS_API_KEY'))}
+@app.post('/jobs',status_code=202)
+def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
+ jid=str(uuid.uuid4()); now=int(time.time()); payload={**req.model_dump(),'authorization':authorization}
+ with db() as c: c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',(jid,'queued',0,'در صف تولید',json.dumps(payload,ensure_ascii=False),req.podcast_id,None,None,None,now,now))
+ background.add_task(process,jid)
+ return {'id':jid,'status':'queued','progress':0,'message':'درخواست ثبت شد و وارد صف تولید شد'}
+@app.get('/jobs/{jid}')
+def get_job(jid:str):
+ with db() as c: r=c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone()
+ if not r: raise HTTPException(404,'درخواست تولید پیدا نشد')
+ out={'id':r['id'],'status':r['status'],'progress':r['progress'],'message':r['message'],'podcast_id':r['podcast_id'],'script':r['script'],'error':r['error']}
+ if r['status']=='completed': out['audio_url']='/generation/jobs/'+jid+'/audio'
+ return out
+@app.post('/jobs/{jid}/cancel')
+def cancel(jid:str):
+ with db() as c: cur=c.execute("UPDATE jobs SET status='cancelled',message='درخواست لغو شد',updated_at=? WHERE id=? AND status IN ('queued','processing')",(int(time.time()),jid))
+ if not cur.rowcount: raise HTTPException(409,'این درخواست قابل لغو نیست')
+ return get_job(jid)
+@app.get('/jobs/{jid}/audio')
+def audio(jid:str):
+ with db() as c: r=c.execute('SELECT status,audio_file FROM jobs WHERE id=?',(jid,)).fetchone()
+ if not r: raise HTTPException(404,'درخواست پیدا نشد')
+ if r['status']!='completed' or not r['audio_file']: raise HTTPException(409,'فایل صوت هنوز آماده نیست')
+ return FileResponse(r['audio_file'],media_type='audio/mpeg',filename='ava-'+jid+'.mp3')
+@app.get('/contract')
+def contract(): return {'service':'generation','implemented':['POST /jobs','GET /jobs/{id}','POST /jobs/{id}/cancel','GET /jobs/{id}/audio'],'providers':'OpenAI + ElevenLabs','status':'credentials-required'}

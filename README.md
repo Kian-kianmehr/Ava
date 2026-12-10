@@ -1,20 +1,19 @@
 # Ava
 
-Ava is a Persian-first, AI-powered personalized podcast platform. Users enter any topic they are curious about and turn it into an engaging, custom podcast.
+Ava is a Persian-first personalized podcast builder. The React + TypeScript + Vite frontend talks only to the FastAPI API Gateway. Backend microservices provide auth, podcast projects, sources, voice catalog, and real generation orchestration.
 
 ## Frontend
 
-- React + TypeScript + Vite
-- RTL Persian interface
-- Vazirmatn typography
-- Responsive landing page and podcast creation UI
-- Motion-led visual elements with a light-first palette
+- Install: `npm install`
+- Configure `VITE_API_BASE_URL` to the public API Gateway URL (see `.env.example`)
+- Run: `npm run dev`
+- Build: `npm run build`
+- API client tests: `npm test`
 
-## Run locally
+## Backend
 
-```bash
-npm install
-npm run dev
-```
+See [backend README](backend/README.md) and [environment example](backend/.env.example). Run the stack with Docker Compose. Real podcast generation requires OpenAI and ElevenLabs credentials; the service reports failures when credentials are missing rather than returning mock audio.
 
-The current interface is a frontend prototype. Podcast generation, authentication, and audio playback will be connected to the backend later.
+## Deployment caveat
+
+Render service definitions are in `render.yaml`. The currently provisioned Render services are on the previous backend foundation branch; this integration branch is not deployed yet. SQLite/audio paths need durable mounted storage or external DB/object storage for production persistence. Render's existing free services have no persistent disk configured.

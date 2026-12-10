@@ -1,0 +1,36 @@
+const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const tokenKey = "ava_access_token";
+export type Voice = { id: string; name: string; gender: string; description: string; provider: string };
+export type PodcastInput = { topic: string; duration_minutes: number; format: string; tone: string; audience: string; speakers: number; voice_id: string; sources?: string[] };
+export type Podcast = { id: string; title: string; topic: string; duration_minutes: number; status: string; created_at: string; audio_url?: string; script?: string; voice_id?: string };
+export type GenerationJob = { id: string; status: "queued" | "processing" | "completed" | "failed" | "cancelled"; progress: number; message: string; podcast_id?: string; error?: string; script?: string; audio_url?: string };
+export class ApiError extends Error { constructor(message: string, public status: number, public retryable: boolean) { super(message); } }
+export function setAccessToken(token: string | null) { if (token) localStorage.setItem(tokenKey, token); else localStorage.removeItem(tokenKey); }
+export function getAccessToken() { return localStorage.getItem(tokenKey); }
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+ if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
+ const controller = new AbortController(); const timer = window.setTimeout(() => controller.abort(), 20000);
+ const headers = new Headers(init.headers); if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+ const token = getAccessToken(); if (token) headers.set("Authorization", "Bearer " + token);
+ try { const response = await fetch(baseUrl + path, { ...init, headers, signal: init.signal ?? controller.signal }); const text = await response.text(); let data: any = null;
+ if (text) { try { data = JSON.parse(text); } catch { data = text; } }
+ if (!response.ok) { const detail = typeof data === "object" ? data?.detail ?? data?.message : data; throw new ApiError(String(detail || "خطای سرور (" + response.status + ")"), response.status, response.status >= 500 || response.status === 429); }
+ return data as T;
+ } catch (e) { if (e instanceof ApiError) throw e; if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("زمان پاسخ سرور تمام شد؛ دوباره تلاش کنید", 0, true); throw new ApiError("ارتباط با سرور برقرار نشد؛ اینترنت و آدرس API را بررسی کنید", 0, true); } finally { window.clearTimeout(timer); }
+}
+const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+export const api = {
+ register: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/register", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
+ login: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
+ me: () => request<{ id: string; email: string }>("/auth/me"),
+ voices: () => request<{ voices: Voice[] }>("/voices/catalog"),
+ podcasts: () => request<{ podcasts: Podcast[] }>("/podcasts/projects"),
+ podcast: (id: string) => request<Podcast>("/podcasts/projects/" + encodeURIComponent(id)),
+ createPodcast: (input: PodcastInput) => request<Podcast>("/podcasts/projects", post(input)),
+ sources: (podcastId?: string) => request<{ sources: any[] }>("/sources/sources" + (podcastId ? "?podcast_id=" + encodeURIComponent(podcastId) : "")),
+ addSource: (body: { url?: string; text?: string; title?: string; podcast_id?: string }) => request<any>("/sources/sources", post(body)),
+ deleteSource: (id: string) => request<void>("/sources/sources/" + encodeURIComponent(id), { method: "DELETE" }),
+ createJob: (input: PodcastInput, podcastId?: string) => request<GenerationJob>("/generation/jobs", post({ ...input, podcast_id: podcastId })),
+ job: (id: string) => request<GenerationJob>("/generation/jobs/" + encodeURIComponent(id)),
+ cancelJob: (id: string) => request<GenerationJob>("/generation/jobs/" + encodeURIComponent(id) + "/cancel", { method: "POST" })
+};
