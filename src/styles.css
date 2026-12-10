@@ -12,3 +12,28 @@
 @media(max-width:900px){.home-landing{grid-template-columns:1fr 1fr;padding:35px 24px}.home-copy h1{font-size:58px}.hero-art{min-height:390px}.topbar{padding:0 24px}.studio-layout{grid-template-columns:1fr}.live-preview{position:relative;order:-1}.idea-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:620px){.topbar{height:68px;padding:0 16px}.topbar nav{gap:12px}.topbar nav button{font-size:10px}.brand{font-size:23px}.brand-symbol{width:28px;height:28px}.top-cta{padding:9px 11px;font-size:10px}.home-landing{display:flex;flex-direction:column;padding:45px 20px 20px;align-items:stretch}.home-copy h1{font-size:55px}.hero-lead{font-size:14px}.hero-actions{gap:15px;flex-wrap:wrap}.hero-art{height:390px;min-height:390px;margin-top:10px}.sound-object{width:250px}.network-mark-large{width:110px;height:110px}.tag-topic{right:0;top:10%}.tag-personal{left:0;bottom:12%}.floating-tag{padding:10px 12px}.floating-tag b{font-size:10px}.floating-tag small{font-size:9px}.home-bottom{font-size:9px;gap:12px;flex-wrap:wrap}.scroll-cue{display:none}.subpage,.studio-page{padding:25px 18px 65px}.subpage-hero{padding:40px 0 30px}.subpage-hero h1,.studio-heading h1{font-size:39px}.how-cards{grid-template-columns:1fr}.how-cards article{min-height:0}.subpage-cta{padding:22px;gap:18px;flex-direction:column;align-items:flex-start}.subpage-cta h2{font-size:23px}.idea-grid,.voice-gallery{grid-template-columns:1fr}.idea-art{height:160px}.studio-heading{padding:25px 0;align-items:flex-start}.studio-heading h1{font-size:35px}.studio-badge{display:none}.wizard-progress button{flex-direction:column;gap:6px;font-size:9px}.config-panel,.live-preview{padding:18px}.field-row,.voice-options{grid-template-columns:1fr}.format-options{grid-template-columns:1fr}.footer{padding:20px;flex-wrap:wrap}.footer .brand{margin-left:0}.footer small{width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* PR #6 — richer interactive motion */
+.neural-interactive{--mx:0;--my:0;--rx:0deg;--ry:0deg;cursor:grab}
+.neural-interactive:active{cursor:grabbing}
+.neural-interactive .art-grid{animation:gridmove 10s linear infinite,gridglow 4s ease-in-out infinite;transform:rotateX(calc(58deg + var(--rx))) rotateZ(calc(-20deg + var(--ry))) translate3d(calc(var(--mx)*10px),calc(var(--my)*8px),0)}
+@keyframes gridglow{50%{opacity:.8;filter:brightness(1.7)}}
+.neural-interactive .orbit{filter:drop-shadow(0 0 7px #00e5ff16);animation-duration:14s}
+.neural-interactive .orbit-a{animation-duration:19s}
+.neural-interactive .orbit-b{animation-duration:16s}
+.neural-interactive .orbit-c{animation-duration:24s}
+.neural-interactive .sound-object{transform:translate3d(calc(var(--mx)*28px),calc(var(--my)*-24px),0) rotateX(calc(var(--my)*5deg)) rotateY(calc(var(--mx)*7deg));animation:float 4s ease-in-out infinite,coreglow 3.2s ease-in-out infinite}
+@keyframes coreglow{0%,100%{box-shadow:0 0 0 16px #00e5ff05,0 0 0 38px #00e5ff04,0 0 75px #00e5ff12,inset 0 0 40px #00e5ff10}50%{box-shadow:0 0 0 20px #00e5ff08,0 0 0 46px #00e5ff06,0 0 110px #00e5ff2a,inset 0 0 65px #00e5ff20}}
+.neural-interactive .network-mark-large{transform:translate3d(calc(var(--mx)*12px),calc(var(--my)*-10px),0) rotateY(calc(var(--mx)*12deg)) rotateX(calc(var(--my)*-10deg));animation:marktilt 6s ease-in-out infinite,markbreath 3s ease-in-out infinite;filter:drop-shadow(0 0 12px #00e5ff48)}
+@keyframes markbreath{50%{filter:drop-shadow(0 0 25px #00e5ff90)}}
+.neural-interactive .network-nodes{animation:nodepulse 2.4s ease-in-out infinite alternate}
+.neural-interactive .network-nodes circle:nth-child(2n){animation-delay:.45s}
+.neural-interactive .network-nodes circle:nth-child(3n){animation-delay:.9s}
+@keyframes nodepulse{to{opacity:.45;filter:drop-shadow(0 0 9px #00e5ff)}}
+.neural-interactive .network-flow{animation-duration:2.8s;filter:drop-shadow(0 0 4px #00e5ff80)}
+.neural-interactive .floating-tag{transform:translate3d(calc(var(--mx)*-15px),calc(var(--my)*12px),0);animation:tagfloat 3.8s ease-in-out infinite,tagshine 4s ease-in-out infinite}
+@keyframes tagshine{50%{border-color:#00e5ff55;box-shadow:0 18px 45px #0006,0 0 18px #00e5ff0b}}
+.neural-interactive .art-caption span{animation:captionpulse 1.8s ease-in-out infinite}
+@keyframes captionpulse{50%{text-shadow:0 0 12px #00e5ff;opacity:.65}}
+.neural-interactive:active .orbit,.neural-interactive:active .network-mark-large{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.neural-interactive .art-grid,.neural-interactive .orbit,.neural-interactive .sound-object,.neural-interactive .network-mark-large,.neural-interactive .network-nodes,.neural-interactive .network-flow,.neural-interactive .floating-tag,.neural-interactive .art-caption span{animation:none!important}}
