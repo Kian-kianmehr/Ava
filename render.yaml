@@ -28,6 +28,8 @@ services:
         fromService: { name: ava-sources-service-4vux, type: web, property: hostport }
       - key: GENERATION_SERVICE_URL
         fromService: { name: ava-generation-service-4vux, type: web, property: hostport }
+      - key: AVA_AGENT_URL
+        fromService: { name: ava-agent, type: web, property: hostport }
       - key: CORS_ORIGINS
         value: https://ava-podcast-maker.onrender.com,http://localhost:5173
   - type: web
@@ -99,6 +101,8 @@ services:
     envVars:
       - key: GENERATION_DB_PATH
         value: /data/jobs.sqlite3
+      - key: AVA_AGENT_URL
+        fromService: { name: ava-agent, type: web, property: hostport }
       - key: AUDIO_STORAGE_DIR
         value: /data/audio
       - key: PODCAST_SERVICE_URL
@@ -115,3 +119,37 @@ services:
         sync: false
       - key: ELEVENLABS_MODEL
         value: eleven_multilingual_v2
+  - type: web
+    name: ava-agent
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: master
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    disk:
+      name: ava-agent-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_PATH
+        value: /app/data/ava-agent.sqlite3
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.openai.com/v1
+      - key: LLM_MODEL
+        value: gpt-4o-mini
+      - key: LLM_STRONG_MODEL
+        value: gpt-4o
+      - key: RESEARCH_ENABLED
+        value: false
+      - key: TTS_PROVIDER
+        value: none
+      - key: MAX_REVISIONS
+        value: 2
+      - key: MAX_JOB_CONCURRENCY
+        value: 2
