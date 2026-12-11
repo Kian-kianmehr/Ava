@@ -1,9 +1,20 @@
 import asyncio
-import sys
+import importlib.util
 from pathlib import Path
 
-import importlib.util\n\n_SCRIPT_PATH = Path(__file__).resolve().parents[1] / 'services/generation-service/app/local_script.py'\n_SPEC = importlib.util.spec_from_file_location('ava_local_script', _SCRIPT_PATH)\n_LOCAL_SCRIPT = importlib.util.module_from_spec(_SPEC)\n_SPEC.loader.exec_module(_LOCAL_SCRIPT)\nlocal_persian_script = _LOCAL_SCRIPT.local_persian_script
-_SERVICE_DIR = Path(__file__).resolve().parents[1] / 'services/generation-service'\nsys.path.insert(0, str(_SERVICE_DIR))\n_MAIN_SPEC = importlib.util.spec_from_file_location('ava_generation_main', _SERVICE_DIR / 'app/main.py')\ngeneration = importlib.util.module_from_spec(_MAIN_SPEC)\n_MAIN_SPEC.loader.exec_module(generation)
+_SERVICE_DIR = Path(__file__).resolve().parents[1] / "services/generation-service"
+_SCRIPT_SPEC = importlib.util.spec_from_file_location(
+    "ava_local_script", _SERVICE_DIR / "app/local_script.py"
+)
+_SCRIPT_MODULE = importlib.util.module_from_spec(_SCRIPT_SPEC)
+_SCRIPT_SPEC.loader.exec_module(_SCRIPT_MODULE)
+local_persian_script = _SCRIPT_MODULE.local_persian_script
+
+_MAIN_SPEC = importlib.util.spec_from_file_location(
+    "ava_generation_main", _SERVICE_DIR / "app/main.py"
+)
+generation = importlib.util.module_from_spec(_MAIN_SPEC)
+_MAIN_SPEC.loader.exec_module(generation)
 
 
 def test_local_script_is_topic_specific_and_duration_sized():
