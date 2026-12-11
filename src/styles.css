@@ -135,3 +135,17 @@
 .auth-resend button:disabled{opacity:.5}
 @media(max-width:760px){.auth-shell-new{grid-template-columns:1fr;max-width:510px;min-height:auto}.auth-visual-new{display:none}.auth-card-new{padding:35px 26px}.auth-card-new .auth-card-brand{margin-bottom:26px}}
 @media(max-width:420px){.auth-card-new{padding:29px 20px}.auth-card-new .auth-intro h2{font-size:23px}}
+
+/* Authentication form refinements */
+.password-strength{display:flex;align-items:center;gap:10px;color:#8e96ad;font-size:10px;margin-top:-7px}
+.password-strength>div{display:flex;gap:4px;flex:1}
+.password-strength i{height:4px;flex:1;border-radius:4px;background:#30364a}
+.password-strength i.active{background:linear-gradient(90deg,#7a5bc2,#8e9de0)}
+.password-strength small{min-width:32px;text-align:left}
+.auth-resend{margin-top:14px;padding:12px;border:1px solid #43c58b30;border-radius:12px;background:#43c58b08;color:#a9e8ca;font-size:11px;line-height:1.8}
+.auth-resend p{margin:0 0 8px}
+.auth-resend button{padding:7px 10px;border:1px solid #43c58b40;border-radius:8px;background:#43c58b12;color:#b9f1d8;cursor:pointer}
+.auth-resend button:disabled{opacity:.55;cursor:wait}
+.auth-verification-state{display:flex;flex-direction:column;gap:12px}
+.auth-verification-state .auth-primary{display:flex;align-items:center;justify-content:space-between;text-decoration:none}
+.auth-feedback{display:flex;align-items:center;gap:8px}
