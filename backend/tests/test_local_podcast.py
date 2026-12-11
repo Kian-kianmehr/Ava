@@ -1,7 +1,7 @@
 import asyncio
 from pathlib import Path
 
-from backend.services.generation_service.app.local_script import local_persian_script
+import importlib.util\n\n_SCRIPT_PATH = Path(__file__).resolve().parents[1] / 'services/generation-service/app/local_script.py'\n_SPEC = importlib.util.spec_from_file_location('ava_local_script', _SCRIPT_PATH)\n_LOCAL_SCRIPT = importlib.util.module_from_spec(_SPEC)\n_SPEC.loader.exec_module(_LOCAL_SCRIPT)\nlocal_persian_script = _LOCAL_SCRIPT.local_persian_script
 from backend.services.generation_service.app import main as generation
 
 
