@@ -145,5 +145,16 @@ def audio(jid:str,authorization:str=Header(default='')):
  if not r: raise HTTPException(404,'درخواست پیدا نشد')
  if r['status']!='completed' or not r['audio_file']: raise HTTPException(409,'فایل صوت هنوز آماده نیست')
  return FileResponse(r['audio_file'],media_type='audio/mpeg',filename='ava-'+jid+'.mp3')
+@app.get('/jobs/{jid}/audio/public')
+async def public_audio(jid:str):
+ podcast_service=os.getenv('PODCAST_SERVICE_URL','').rstrip('/')
+ if not podcast_service:raise HTTPException(503,'Podcast service is not configured')
+ with db() as c:r=c.execute('SELECT status,audio_file,podcast_id FROM jobs WHERE id=?',(jid,)).fetchone()
+ if not r or r['status']!='completed' or not r['audio_file'] or not r['podcast_id']:raise HTTPException(404,'پادکست عمومی پیدا نشد')
+ async with httpx.AsyncClient(timeout=10) as client:
+  try:response=await client.get(podcast_service+'/public/'+r['podcast_id'])
+  except httpx.RequestError:raise HTTPException(502,'Podcast service unavailable')
+ if response.status_code!=200:raise HTTPException(404,'این پادکست خصوصی است یا منتشر نشده')
+ return FileResponse(r['audio_file'],media_type='audio/mpeg',filename='ava-'+jid+'.mp3')
 @app.get('/contract')
 def contract(): return {'service':'generation','implemented':['POST /jobs','GET /jobs/{id}','POST /jobs/{id}/cancel','GET /jobs/{id}/audio'],'providers':'OpenAI + ElevenLabs','status':'credentials-required'}
