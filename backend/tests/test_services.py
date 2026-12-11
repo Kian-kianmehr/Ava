@@ -1,18 +1,31 @@
-import os,importlib.util,uuid
+import os,importlib.util,uuid,hashlib,time
 from pathlib import Path
 from fastapi.testclient import TestClient
 os.environ['JWT_SECRET']='ava-ci-test-secret'
 os.environ['AUTH_DB_PATH']='/tmp/ava-test-auth.sqlite3';os.environ['PODCAST_DB_PATH']='/tmp/ava-test-podcasts.sqlite3';os.environ['SOURCES_DB_PATH']='/tmp/ava-test-sources.sqlite3';os.environ['GENERATION_DB_PATH']='/tmp/ava-test-jobs.sqlite3';os.environ['AUDIO_STORAGE_DIR']='/tmp/ava-test-audio';os.environ.pop('OPENAI_API_KEY',None);os.environ.pop('ELEVENLABS_API_KEY',None)
 def load_app(name,path):
  spec=importlib.util.spec_from_file_location(name,Path(__file__).resolve().parents[1]/path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
-auth=load_app('ava_auth','services/auth-service/app/main.py');podcasts=load_app('ava_podcasts','services/podcast-service/app/main.py');sources=load_app('ava_sources','services/sources-service/app/main.py');voices=load_app('ava_voices','services/voices-service/app/main.py');generation=load_app('ava_generation','services/generation-service/app/main.py')
+auth=load_app('ava_auth','services/auth-service/app/main.py');auth.send_email=lambda *args: True;podcasts=load_app('ava_podcasts','services/podcast-service/app/main.py');sources=load_app('ava_sources','services/sources-service/app/main.py');voices=load_app('ava_voices','services/voices-service/app/main.py');generation=load_app('ava_generation','services/generation-service/app/main.py')
+def register_and_verify(c,email):
+ r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
+ with auth.db() as conn:uid=conn.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone()['id']
+ token='test-email-verification-token';digest=hashlib.sha256(token.encode()).hexdigest()
+ with auth.db() as conn:conn.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+600))
+ assert c.post('/verify-email',json={'token':token}).status_code==200
+ return c.post('/login',json={'email':email,'password':'password-1234'})
 def auth_headers():
- c=TestClient(auth.app);r=c.post('/register',json={'email':f'{uuid.uuid4()}@example.com','password':'password-1234'});assert r.status_code==201
+ c=TestClient(auth.app);r=register_and_verify(c,f'{uuid.uuid4()}@example.com');assert r.status_code==200
  return {'Authorization':'Bearer '+r.json()['access_token']}
 def test_auth_register_login_me():
- c=TestClient(auth.app);r=c.post('/register',json={'email':f'{uuid.uuid4()}@example.com','password':'password-1234'});assert r.status_code==201
- t=r.json()['access_token'];assert c.get('/me',headers={'Authorization':'Bearer '+t}).status_code==200
- assert c.post('/login',json={'email':r.json()['user']['email'],'password':'password-1234'}).status_code==200
+ c=TestClient(auth.app);email=f'{uuid.uuid4()}@example.com'
+ r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
+ assert c.post('/login',json={'email':email,'password':'password-1234'}).status_code==403
+ with auth.db() as conn:uid=conn.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone()['id']
+ token='test-email-verification-token';digest=hashlib.sha256(token.encode()).hexdigest()
+ with auth.db() as conn:conn.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+600))
+ assert c.post('/verify-email',json={'token':token}).status_code==200
+ login=c.post('/login',json={'email':email,'password':'password-1234'});assert login.status_code==200
+ assert c.get('/me',headers={'Authorization':'Bearer '+login.json()['access_token']}).status_code==200
 def test_podcast_create_list_read_delete():
  c=TestClient(podcasts.app);headers=auth_headers()
  assert c.post('/projects',json={'topic':'فلسفه آزادی','duration_minutes':30}).status_code==401
