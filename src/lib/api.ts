@@ -20,8 +20,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const api = {
- register: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/register", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
- login: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
+ register: (full_name: string, email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/register", post({ full_name, email, password })).then(result => { setAccessToken(result.access_token); return result; }),
+ googleLogin: (credential: string) => request<{ access_token: string; user: unknown }>("/auth/google", post({ credential })).then(result => { setAccessToken(result.access_token); return result; }),\n requestPasswordReset: (email: string) => request<{ message: string }>("/auth/forgot-password", post({ email })),\n resetPassword: (token: string, password: string) => request<{ message: string }>("/auth/reset-password", post({ token, password })),\n login: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
  me: () => request<{ id: string; email: string }>("/auth/me"),
  voices: () => request<{ voices: Voice[] }>("/voices/catalog"),
  podcasts: () => request<{ podcasts: Podcast[] }>("/podcasts/projects"),
