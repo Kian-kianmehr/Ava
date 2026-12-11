@@ -61,3 +61,19 @@ def test_podcast_visibility_public_feed_and_private_owner():
  assert all(item['id']!=private.json()['id'] for item in feed)
  assert c.get('/public/'+public_id).status_code==200
  assert c.get('/public/'+private.json()['id']).status_code==404
+
+
+def test_password_reset_flow():
+ c=TestClient(auth.app);email=f'{uuid.uuid4()}@example.com'
+ r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
+ with auth.db() as conn:uid=conn.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone()['id']
+ token='test-verification-token';digest=hashlib.sha256(token.encode()).hexdigest()
+ with auth.db() as conn:conn.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+600))
+ assert c.post('/verify-email',json={'token':token}).status_code==200
+ sent=[];auth.send_email=lambda *args:sent.append(args) or True
+ assert c.post('/forgot-password',json={'email':email}).status_code==200
+ assert sent and sent[-1][0]==email
+ reset_token=sent[-1][2].split('token=')[-1].split()[0]
+ assert c.post('/reset-password',json={'token':reset_token,'password':'new-password-123'}).status_code==200
+ assert c.post('/login',json={'email':email,'password':'password-1234'}).status_code==401
+ assert c.post('/login',json={'email':email,'password':'new-password-123'}).status_code==200
