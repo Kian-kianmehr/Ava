@@ -82,6 +82,10 @@ def login(b:Credentials):
  stored=base64.b64decode(r['password_hash']);check=hashlib.scrypt(b.password.encode(),salt=stored[:16],n=16384,r=8,p=1)
  if not hmac.compare_digest(stored[16:],check):raise HTTPException(401,'ایمیل یا رمز عبور اشتباه است')
  u=user_response(r['id'],r['email'],r['full_name']);return {'access_token':make_token(u),'token_type':'bearer','user':u}
+def send_reset(to_email,raw_token):
+ link=FRONTEND_URL+'/reset-password?token='+urllib.parse.quote(raw_token)
+ sent=send_email(to_email,'بازیابی رمز عبور آوا','برای تنظیم رمز عبور جدید روی لینک زیر بزنید. لینک تا ۳۰ دقیقه معتبر است:\\n'+link+'\\nاگر شما درخواست بازیابی نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ return sent
 @app.post('/forgot-password')
 def forgot(b:ResetRequest):
  with db() as c:r=c.execute('SELECT id FROM users WHERE email=?',(b.email.lower(),)).fetchone()
