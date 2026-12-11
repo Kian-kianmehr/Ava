@@ -55,3 +55,21 @@
 @keyframes authFade{from{opacity:0}to{opacity:1}}@keyframes authRise{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:480px){.auth-modal{padding:32px 22px 24px;border-radius:22px}.auth-modal h2{font-size:22px}.auth-brand{margin-bottom:22px}}
 @media(prefers-reduced-motion:reduce){.auth-modal-backdrop,.auth-modal{animation:none}}
+
+
+/* Authentication entry point — restrained Ava account control */
+.topbar .auth-cta{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:40px;max-width:210px;padding:9px 15px;border:1px solid #6f91ad35;border-radius:11px;background:linear-gradient(145deg,#14263a99,#0d192799);color:#c6d9e8;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:inset 0 1px #ffffff08;transition:background .2s ease,border-color .2s ease,color .2s ease,box-shadow .2s ease,transform .2s ease}
+.topbar .auth-cta:before{content:"";flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#76d9e9;box-shadow:0 0 9px #00d9f033;transition:background .2s ease,box-shadow .2s ease}
+.topbar .auth-cta:hover{transform:translateY(-1px);border-color:#00d9f04d;background:linear-gradient(145deg,#18334a,#102035);color:#f0fbff;box-shadow:0 7px 20px #0002,inset 0 1px #ffffff0b}
+.topbar .auth-cta:hover:before{background:#00e5ff;box-shadow:0 0 11px #00e5ff70}
+.topbar .auth-cta:active{transform:translateY(0)}
+.topbar .auth-cta:focus-visible{outline:2px solid #00d9f0;outline-offset:3px}
+.auth-modal-backdrop{overflow-y:auto;overscroll-behavior:contain}
+.auth-modal{max-height:min(90dvh,720px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#34536b transparent}
+.auth-modal .auth-tabs button:focus-visible,.auth-close:focus-visible,.auth-submit:focus-visible,.auth-logout:focus-visible{outline:2px solid #00d9f0;outline-offset:3px}
+.auth-submit{min-height:48px;justify-content:center;gap:14px;background:linear-gradient(105deg,#087e9d,#27618e 68%,#514b87);border-color:#5aeaff2c;box-shadow:0 8px 22px #00a9d511,inset 0 1px #ffffff16}
+.auth-submit svg{transition:transform .2s ease}
+.auth-submit:hover:not(:disabled) svg{transform:translateX(-3px)}
+.auth-error{margin:0 0 14px}
+@media(max-width:620px){.topbar .auth-cta{max-width:130px;min-height:36px;padding:8px 10px;font-size:10px;gap:7px}.topbar .auth-cta:before{width:5px;height:5px;flex-basis:5px}.auth-modal-backdrop{padding:14px}.auth-modal{max-height:calc(100dvh - 28px);width:min(100%,440px);padding-top:34px}}
+@media(prefers-reduced-motion:reduce){.topbar .auth-cta,.topbar .auth-cta:before,.auth-submit svg{transition:none}}
