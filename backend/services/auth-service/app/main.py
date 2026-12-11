@@ -1,4 +1,4 @@
-import base64, hashlib, hmac, json, os, sqlite3, time, uuid, secrets, smtplib, urllib.request
+import base64, hashlib, hmac, json, os, sqlite3, time, uuid, secrets, smtplib, urllib.request, urllib.parse
 from pathlib import Path
 from email.message import EmailMessage
 from fastapi import FastAPI, HTTPException, Header
