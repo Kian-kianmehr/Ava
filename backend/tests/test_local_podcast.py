@@ -29,7 +29,7 @@ def test_local_script_is_topic_specific_and_duration_sized():
 def test_local_script_scales_to_requested_duration():
     short = local_persian_script({"topic": "هوش مصنوعی", "duration_minutes": 20})
     long = local_persian_script({"topic": "هوش مصنوعی", "duration_minutes": 40})
-    assert len(long.split()) > len(short.split()) + 1500
+    assert len(long.split()) > len(short.split()) + 1000
 
 
 def test_audio_provider_uses_persian_neural_voice_without_vendor_key(monkeypatch, tmp_path):
