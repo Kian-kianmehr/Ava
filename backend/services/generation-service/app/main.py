@@ -1,6 +1,8 @@
 import asyncio, base64, hashlib, hmac, json, os, sqlite3, time, uuid
 from pathlib import Path
 import httpx
+import edge_tts
+from app.local_script import local_persian_script
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -58,7 +60,7 @@ async def script_provider(req):
      return script
   raise RuntimeError('Ava Agent job timed out after 15 minutes')
  key=os.getenv('OPENAI_API_KEY')
- if not key: raise RuntimeError('OPENAI_API_KEY or AVA_AGENT_URL must be configured for real script generation')
+ if not key: return local_persian_script(req)
  words=req['duration_minutes']*115
  prompt='Write a long coherent Persian spoken podcast script around '+str(words)+' words. Topic: '+req['topic']+'. Format: '+req['format']+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. Speakers: '+str(req['speakers'])+'. Source notes: '+str(req.get('sources',[]))+'. Include an engaging opening, detailed educational body, natural transitions and conclusion. Return only spoken script in Persian.'
  async with httpx.AsyncClient(timeout=240) as c:
@@ -66,7 +68,13 @@ async def script_provider(req):
   r.raise_for_status(); return r.json()['choices'][0]['message']['content']
 async def audio_provider(script,voice_id):
  key=os.getenv('ELEVENLABS_API_KEY'); voice=os.getenv('ELEVENLABS_MALE_VOICE_ID') if voice_id=='fa-male' else os.getenv('ELEVENLABS_VOICE_ID')
- if not key or not voice: raise RuntimeError('ELEVENLABS_API_KEY و ELEVENLABS_VOICE_ID برای تولید صوت لازم هستند')
+ if not key or not voice:
+  neural_voice='fa-IR-FaridNeural' if voice_id=='fa-male' else 'fa-IR-DilaraNeural'
+  audio_path=AUDIO_DIR/(str(uuid.uuid4())+'.mp3')
+  communicate=edge_tts.Communicate(script,neural_voice,rate='+0%',volume='+0%',pitch='+0Hz')
+  await communicate.save(str(audio_path))
+  if not audio_path.exists() or audio_path.stat().st_size<2048: raise RuntimeError('Edge Persian neural TTS returned an empty audio file')
+  return audio_path.read_bytes()
  chunks=[]; current=''
  for paragraph in script.splitlines():
   if len(current)+len(paragraph)>3800 and current: chunks.append(current); current=paragraph
