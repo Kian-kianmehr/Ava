@@ -10,7 +10,7 @@ local_persian_script = _LOCAL_SCRIPT.local_persian_script
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-DB=os.getenv('GENERATION_DB_PATH','/data/ava-jobs.sqlite3')
+DB=os.getenv('GENERATION_DB_PATH','/tmp/ava-jobs.sqlite3')
 SECRET=os.getenv('JWT_SECRET','')
 def user_id(auth):
  if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
@@ -21,7 +21,7 @@ def user_id(auth):
   if not hmac.compare_digest(s,expected) or data.get('exp',0)<=time.time() or not data.get('sub'): raise ValueError()
   return data['sub']
  except Exception: raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
-AUDIO_DIR=Path(os.getenv('AUDIO_STORAGE_DIR','/data/audio')); AUDIO_DIR.mkdir(parents=True,exist_ok=True)
+AUDIO_DIR=Path(os.getenv('AUDIO_STORAGE_DIR','/tmp/ava-audio')); AUDIO_DIR.mkdir(parents=True,exist_ok=True)
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
