@@ -136,7 +136,7 @@ export default function AuthPage({ mode }: { mode: Mode }) {
             </button>
           </form>
 
-          {mode === "register" && message && <p className="auth-feedback success" role="status">لینک تأیید به ایمیلت ارسال شد. صندوق ورودی و پوشه Spam را بررسی کن.</p>}
+          {mode === "register" && message && <div className="auth-feedback success" role="status"><p>لینک تأیید به ایمیلت ارسال شد. صندوق ورودی و پوشه Spam را بررسی کن.</p><button type="button" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { const result = await api.resendVerification(email); setMessage(result.message); } catch (caught) { setError(caught instanceof ApiError ? caught.message : "ارسال مجدد ناموفق بود."); } finally { setBusy(false); } }}>ارسال دوباره ایمیل تأیید</button></div>}
 
           <div className="auth-switch">
             {mode === "login" ? (
