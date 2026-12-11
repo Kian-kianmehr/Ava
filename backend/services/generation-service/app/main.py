@@ -2,7 +2,11 @@ import asyncio, base64, hashlib, hmac, json, os, sqlite3, time, uuid
 from pathlib import Path
 import httpx
 import edge_tts
-from app.local_script import local_persian_script
+import importlib.util
+_LOCAL_SCRIPT_SPEC = importlib.util.spec_from_file_location('ava_local_script', Path(__file__).with_name('local_script.py'))
+_LOCAL_SCRIPT = importlib.util.module_from_spec(_LOCAL_SCRIPT_SPEC)
+_LOCAL_SCRIPT_SPEC.loader.exec_module(_LOCAL_SCRIPT)
+local_persian_script = _LOCAL_SCRIPT.local_persian_script
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
