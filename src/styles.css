@@ -73,3 +73,23 @@
 .auth-error{margin:0 0 14px}
 @media(max-width:620px){.topbar .auth-cta{max-width:130px;min-height:36px;padding:8px 10px;font-size:10px;gap:7px}.topbar .auth-cta:before{width:5px;height:5px;flex-basis:5px}.auth-modal-backdrop{padding:14px}.auth-modal{max-height:calc(100dvh - 28px);width:min(100%,440px);padding-top:34px}}
 @media(prefers-reduced-motion:reduce){.topbar .auth-cta,.topbar .auth-cta:before,.auth-submit svg{transition:none}}
+
+
+/* Podcast library and public discovery */
+.public-library{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin:34px 0 70px}
+.library-card{display:flex;gap:18px;align-items:stretch;padding:18px;border:1px solid var(--line,#e8e4f0);border-radius:22px;background:rgba(255,255,255,.035);min-width:0}
+.library-art{min-width:100px;width:100px;min-height:130px;border-radius:16px;background:linear-gradient(145deg,#272447,#413d69 55%,#202c48);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#c5b7ff}
+.library-art .waveform{width:75px}
+.library-details{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.library-details>small,.library-details>p{color:var(--muted,#9894a8);font-size:12px}
+.library-details h3{margin:0;font-size:18px;line-height:1.6;overflow-wrap:anywhere}
+.library-details p{margin:0;line-height:1.7}
+.library-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:12px}
+.library-actions button{font-size:12px;padding:10px 12px}
+.empty-library{grid-column:1/-1;text-align:center;padding:56px 20px;border:1px dashed var(--line,#e8e4f0);border-radius:24px;color:var(--muted,#9894a8)}
+.empty-library h3{color:var(--text,#f4f1fb)}
+.empty-library p{margin:10px 0 22px}
+.visibility-field{display:flex;flex-direction:column;gap:10px;margin:22px 0;padding:18px;border:1px solid var(--line,#e8e4f0);border-radius:16px;font-weight:600}
+.visibility-field select{width:100%;padding:12px;border-radius:10px;background:var(--panel,#191827);color:inherit;border:1px solid var(--line,#e8e4f0)}
+.visibility-field small{font-weight:400;color:var(--muted,#9894a8);font-size:12px}
+@media(max-width:700px){.library-card{gap:12px;padding:12px}.library-art{width:75px;min-width:75px}.library-actions{flex-direction:column}.library-actions button{width:100%}}
