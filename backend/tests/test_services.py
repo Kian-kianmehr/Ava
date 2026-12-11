@@ -1,4 +1,4 @@
-import os,importlib.util,uuid,hashlib,time
+import os,importlib.util,uuid,hashlib,time,re
 from pathlib import Path
 from fastapi.testclient import TestClient
 os.environ['JWT_SECRET']='ava-ci-test-secret';os.environ['SMTP_HOST']='test.local';os.environ['SMTP_PORT']='587';os.environ['SMTP_USER']='ava-ci-test';os.environ['SMTP_PASSWORD']='test-only';os.environ['SMTP_FROM']='noreply@ava.test'
@@ -73,7 +73,7 @@ def test_password_reset_flow():
  sent=[];auth.send_email=lambda *args:sent.append(args) or True
  assert c.post('/forgot-password',json={'email':email}).status_code==200
  assert sent and sent[-1][0]==email
- reset_token=sent[-1][2].split('token=')[-1].split()[0]
+ reset_token=re.search(r'token=([A-Za-z0-9_-]+)',sent[-1][2]).group(1)
  assert c.post('/reset-password',json={'token':reset_token,'password':'new-password-123'}).status_code==200
  assert c.post('/login',json={'email':email,'password':'password-1234'}).status_code==401
  assert c.post('/login',json={'email':email,'password':'new-password-123'}).status_code==200
