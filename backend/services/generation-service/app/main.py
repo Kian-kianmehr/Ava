@@ -1,4 +1,4 @@
-import base64, hashlib, hmac, json, os, sqlite3, time, uuid
+import asyncio, base64, hashlib, hmac, json, os, sqlite3, time, uuid
 from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
