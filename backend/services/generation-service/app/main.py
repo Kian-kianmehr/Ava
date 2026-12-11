@@ -28,8 +28,37 @@ class JobRequest(BaseModel):
  format:str='گفت‌وگو'; tone:str='هوشمند و خودمانی'; audience:str='علاقه‌مندان کنجکاو'
  speakers:int=Field(default=2,ge=1,le=3); voice_id:str='fa-default'; sources:list[str]=[]; podcast_id:str|None=None
 async def script_provider(req):
+ agent_url=os.getenv('AVA_AGENT_URL','').rstrip('/')
+ if agent_url:
+  service_key=os.getenv('AVA_AGENT_SERVICE_KEY','')
+  if not service_key: raise RuntimeError('AVA_AGENT_SERVICE_KEY is required when AVA_AGENT_URL is configured')
+  payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 else 'single_host','audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\\n'.join(req.get('sources',[]))}
+  headers={'X-Service-Key':service_key}
+  async with httpx.AsyncClient(timeout=httpx.Timeout(30,connect=5)) as client:
+   response=await client.post(agent_url+'/v1/jobs',json=payload,headers=headers)
+   response.raise_for_status()
+   job=response.json()
+   job_id=job.get('job_id')
+   if not job_id: raise RuntimeError('Ava Agent returned an invalid job response')
+   deadline=time.monotonic()+900
+   while time.monotonic()<deadline:
+    await asyncio.sleep(2)
+    status_response=await client.get(agent_url+'/v1/jobs/'+job_id,headers=headers)
+    status_response.raise_for_status()
+    status=status_response.json()
+    state=status.get('state')
+    if state=='failed': raise RuntimeError('Ava Agent failed: '+str(status.get('error') or status.get('message') or 'unknown error'))
+    if state=='cancelled': raise RuntimeError('Ava Agent job was cancelled')
+    if state=='completed':
+     result_response=await client.get(agent_url+'/v1/jobs/'+job_id+'/result',headers=headers)
+     result_response.raise_for_status()
+     result=result_response.json()
+     script=result.get('script')
+     if not isinstance(script,str) or len(script.strip())<200: raise RuntimeError('Ava Agent completed without a valid podcast script')
+     return script
+  raise RuntimeError('Ava Agent job timed out after 15 minutes')
  key=os.getenv('OPENAI_API_KEY')
- if not key: raise RuntimeError('OPENAI_API_KEY برای تولید متن واقعی تنظیم نشده است')
+ if not key: raise RuntimeError('OPENAI_API_KEY or AVA_AGENT_URL must be configured for real script generation')
  words=req['duration_minutes']*115
  prompt='Write a long coherent Persian spoken podcast script around '+str(words)+' words. Topic: '+req['topic']+'. Format: '+req['format']+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. Speakers: '+str(req['speakers'])+'. Source notes: '+str(req.get('sources',[]))+'. Include an engaging opening, detailed educational body, natural transitions and conclusion. Return only spoken script in Persian.'
  async with httpx.AsyncClient(timeout=240) as c:
