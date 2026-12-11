@@ -1,4 +1,4 @@
-import os
+import json,os
 from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI,HTTPException,Request
@@ -15,7 +15,16 @@ app=FastAPI(title='Ava API Gateway',version='1.0',lifespan=lifespan)
 origins=[x.strip() for x in os.getenv('CORS_ORIGINS','https://ava-podcast-maker.onrender.com,http://localhost:5173').split(',') if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=True,allow_methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'],allow_headers=['Authorization','Content-Type','Accept'])
 @app.get('/health')
-async def health():return {'service':'api-gateway','status':'ok','routes':list(SERVICES)}
+async def health():
+ checks={}
+ for name,url in SERVICES.items():
+  try:
+   response=await client.get(url+'/health',timeout=5)
+   checks[name]={'status':'ok' if response.status_code==200 else 'unhealthy','http_status':response.status_code}
+  except httpx.RequestError:
+   checks[name]={'status':'unreachable'}
+ healthy=all(x['status']=='ok' for x in checks.values())
+ return Response(content=json.dumps({'service':'api-gateway','status':'ok' if healthy else 'degraded','services':checks},ensure_ascii=False),status_code=200 if healthy else 503,media_type='application/json')
 @app.api_route('/{service}',methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'])
 @app.api_route('/{service}/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'])
 async def proxy(service:str,request:Request,path:str=''):
