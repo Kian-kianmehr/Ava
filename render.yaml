@@ -1,7 +1,7 @@
 services:
   - type: static
     name: ava-podcast-maker
-    branch: integration/frontend-backend-generation
+    branch: master
     buildCommand: npm install && npm run build
     publishPath: dist
     envVars:
@@ -12,7 +12,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/frontend-backend-generation
+    branch: master
     dockerfilePath: backend/services/api-gateway/Dockerfile
     dockerContext: backend/services/api-gateway
     healthCheckPath: /health
@@ -39,7 +39,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/frontend-backend-generation
+    branch: master
     dockerfilePath: backend/services/auth-service/Dockerfile
     dockerContext: backend/services/auth-service
     healthCheckPath: /health
@@ -54,7 +54,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/frontend-backend-generation
+    branch: master
     dockerfilePath: backend/services/podcast-service/Dockerfile
     dockerContext: backend/services/podcast-service
     healthCheckPath: /health
@@ -67,7 +67,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/frontend-backend-generation
+    branch: master
     dockerfilePath: backend/services/voices-service/Dockerfile
     dockerContext: backend/services/voices-service
     healthCheckPath: /health
@@ -82,7 +82,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/frontend-backend-generation
+    branch: master
     dockerfilePath: backend/services/sources-service/Dockerfile
     dockerContext: backend/services/sources-service
     healthCheckPath: /health
@@ -95,7 +95,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    branch: integration/frontend-backend-generation
+    branch: master
     dockerfilePath: backend/services/generation-service/Dockerfile
     dockerContext: backend/services/generation-service
     healthCheckPath: /health
