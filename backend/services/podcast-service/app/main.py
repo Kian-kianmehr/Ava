@@ -25,7 +25,7 @@ def health():return {'service':'podcast-service','status':'ok'}
 @app.post('/projects',status_code=201)
 def create(b:Project,authorization:str=Header(default='')):
  pid=str(uuid.uuid4()); now=int(time.time())
- with db() as c:c.execute('INSERT INTO podcasts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(pid,owner(authorization),b.topic,b.topic,b.duration_minutes,b.format,b.tone,b.audience,b.speakers,b.voice_id,json.dumps(b.sources,ensure_ascii=False),'draft',None,None,now,b.visibility))
+ with db() as c:c.execute('INSERT INTO podcasts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(pid,owner(authorization),b.topic,b.topic,b.duration_minutes,b.format,b.tone,b.audience,b.speakers,b.voice_id,json.dumps(b.sources,ensure_ascii=False),'draft',None,None,now,b.visibility))
  return {'id':pid,'title':b.topic,'topic':b.topic,'duration_minutes':b.duration_minutes,'format':b.format,'tone':b.tone,'audience':b.audience,'speakers':b.speakers,'voice_id':b.voice_id,'sources':b.sources,'status':'draft','created_at':now,'visibility':b.visibility}
 @app.get('/projects')
 def listing(authorization:str=Header(default='')):
