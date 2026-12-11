@@ -30,6 +30,8 @@ services:
         fromService: { name: ava-generation-service-4vux, type: web, property: hostport }
       - key: AVA_AGENT_URL
         fromService: { name: ava-agent, type: web, property: hostport }
+      - key: AVA_AGENT_SERVICE_KEY
+        sync: false
       - key: CORS_ORIGINS
         value: https://ava-podcast-maker.onrender.com,http://localhost:5173
   - type: web
@@ -153,3 +155,5 @@ services:
         value: 2
       - key: MAX_JOB_CONCURRENCY
         value: 2
+      - key: SERVICE_API_KEY
+        sync: false
