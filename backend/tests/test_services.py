@@ -26,7 +26,8 @@ def test_sources_and_voice_catalog():
  r=c.post('/sources',json={'text':'یک منبع متنی'},headers=headers);assert r.status_code==201
  assert len(c.get('/sources',headers=headers).json()['sources'])>0
  assert len(TestClient(voices.app).get('/catalog').json()['voices'])>=1
-def test_generation_job_validation_and_status():
+def test_generation_job_validation_and_status(monkeypatch):
+ monkeypatch.setattr(generation,'process',lambda jid: None)
  c=TestClient(generation.app);headers=auth_headers()
  assert c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30}).status_code==401
  r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==202
