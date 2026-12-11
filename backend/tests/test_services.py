@@ -33,3 +33,17 @@ def test_generation_job_validation_and_status():
  assert c.get('/jobs/'+r.json()['id'],headers=headers).status_code==200
  assert c.get('/jobs/missing',headers=headers).status_code==404
  assert c.post('/jobs',json={'topic':'x','duration_minutes':3},headers=headers).status_code==422
+
+def test_podcast_visibility_public_feed_and_private_owner():
+ c=TestClient(podcasts.app);headers=auth_headers()
+ private=c.post('/projects',json={'topic':'پادکست خصوصی','duration_minutes':20},headers=headers)
+ public=c.post('/projects',json={'topic':'پادکست عمومی','duration_minutes':25,'visibility':'public'},headers=headers)
+ assert private.status_code==201 and private.json()['visibility']=='private'
+ assert public.status_code==201 and public.json()['visibility']=='public'
+ public_id=public.json()['id']
+ c.patch('/projects/'+public_id,json={'status':'completed','script':'متن اپیزود','audio_url':'/generation/jobs/test/audio'},headers=headers)
+ feed=c.get('/public').json()['podcasts']
+ assert any(item['id']==public_id for item in feed)
+ assert all(item['id']!=private.json()['id'] for item in feed)
+ assert c.get('/public/'+public_id).status_code==200
+ assert c.get('/public/'+private.json()['id']).status_code==404
