@@ -1,15 +1,27 @@
-import json, os, sqlite3, time, uuid
+import base64, hashlib, hmac, json, os, sqlite3, time, uuid
 from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 DB=os.getenv('GENERATION_DB_PATH','/data/ava-jobs.sqlite3')
+SECRET=os.getenv('JWT_SECRET','')
+def user_id(auth):
+ if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
+ try:
+  token=auth.removeprefix('Bearer '); h,p,s=token.split('.')
+  expected=base64.urlsafe_b64encode(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest()).rstrip(b'=').decode()
+  data=json.loads(base64.urlsafe_b64decode(p+'='*((4-len(p)%4)%4)))
+  if not hmac.compare_digest(s,expected) or data.get('exp',0)<=time.time() or not data.get('sub'): raise ValueError()
+  return data['sub']
+ except Exception: raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
 AUDIO_DIR=Path(os.getenv('AUDIO_STORAGE_DIR','/data/audio')); AUDIO_DIR.mkdir(parents=True,exist_ok=True)
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True)
  c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
- c.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,status TEXT,progress INTEGER,message TEXT,request TEXT,podcast_id TEXT,script TEXT,audio_file TEXT,error TEXT,created_at INTEGER,updated_at INTEGER)')
+ c.execute('CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,status TEXT,progress INTEGER,message TEXT,request TEXT,podcast_id TEXT,script TEXT,audio_file TEXT,error TEXT,created_at INTEGER,updated_at INTEGER,user_id TEXT)')
+ cols={r[1] for r in c.execute('PRAGMA table_info(jobs)')}
+ if 'user_id' not in cols: c.execute('ALTER TABLE jobs ADD COLUMN user_id TEXT')
  return c
 class JobRequest(BaseModel):
  topic:str=Field(min_length=2,max_length=1000); duration_minutes:int=Field(ge=20,le=60)
@@ -66,25 +78,29 @@ app=FastAPI(title='Ava Generation Service',version='1.0')
 def health(): return {'service':'generation-service','status':'ok','provider_connected':bool(os.getenv('OPENAI_API_KEY') and os.getenv('ELEVENLABS_API_KEY'))}
 @app.post('/jobs',status_code=202)
 def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
- jid=str(uuid.uuid4()); now=int(time.time()); payload={**req.model_dump(),'authorization':authorization}
- with db() as c: c.execute('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',(jid,'queued',0,'در صف تولید',json.dumps(payload,ensure_ascii=False),req.podcast_id,None,None,None,now,now))
+ uid=user_id(authorization)
+ jid=str(uuid.uuid4()); now=int(time.time()); payload={**req.model_dump(),'authorization':authorization,'user_id':uid}
+ with db() as c: c.execute('INSERT INTO jobs(id,status,progress,message,request,podcast_id,script,audio_file,error,created_at,updated_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(jid,'queued',0,'در صف تولید',json.dumps(payload,ensure_ascii=False),req.podcast_id,None,None,None,now,now,uid))
  background.add_task(process,jid)
  return {'id':jid,'status':'queued','progress':0,'message':'درخواست ثبت شد و وارد صف تولید شد'}
 @app.get('/jobs/{jid}')
-def get_job(jid:str):
- with db() as c: r=c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone()
+def get_job(jid:str,authorization:str=Header(default='')):
+ uid=user_id(authorization)
+ with db() as c: r=c.execute('SELECT * FROM jobs WHERE id=? AND user_id=?',(jid,uid)).fetchone()
  if not r: raise HTTPException(404,'درخواست تولید پیدا نشد')
  out={'id':r['id'],'status':r['status'],'progress':r['progress'],'message':r['message'],'podcast_id':r['podcast_id'],'script':r['script'],'error':r['error']}
  if r['status']=='completed': out['audio_url']='/generation/jobs/'+jid+'/audio'
  return out
 @app.post('/jobs/{jid}/cancel')
-def cancel(jid:str):
- with db() as c: cur=c.execute("UPDATE jobs SET status='cancelled',message='درخواست لغو شد',updated_at=? WHERE id=? AND status IN ('queued','processing')",(int(time.time()),jid))
+def cancel(jid:str,authorization:str=Header(default='')):
+ uid=user_id(authorization)
+ with db() as c: cur=c.execute("UPDATE jobs SET status='cancelled',message='درخواست لغو شد',updated_at=? WHERE id=? AND user_id=? AND status IN ('queued','processing')",(int(time.time()),jid,uid))
  if not cur.rowcount: raise HTTPException(409,'این درخواست قابل لغو نیست')
- return get_job(jid)
+ return get_job(jid,authorization)
 @app.get('/jobs/{jid}/audio')
-def audio(jid:str):
- with db() as c: r=c.execute('SELECT status,audio_file FROM jobs WHERE id=?',(jid,)).fetchone()
+def audio(jid:str,authorization:str=Header(default='')):
+ uid=user_id(authorization)
+ with db() as c: r=c.execute('SELECT status,audio_file FROM jobs WHERE id=? AND user_id=?',(jid,uid)).fetchone()
  if not r: raise HTTPException(404,'درخواست پیدا نشد')
  if r['status']!='completed' or not r['audio_file']: raise HTTPException(409,'فایل صوت هنوز آماده نیست')
  return FileResponse(r['audio_file'],media_type='audio/mpeg',filename='ava-'+jid+'.mp3')
