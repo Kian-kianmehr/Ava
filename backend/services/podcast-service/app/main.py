@@ -1,11 +1,20 @@
-import json,os,sqlite3,time,uuid
+import base64,hashlib,hmac,json,os,sqlite3,time,uuid
 from pathlib import Path
 from fastapi import FastAPI,HTTPException,Header
 from pydantic import BaseModel,Field
 DB=os.getenv('PODCAST_DB_PATH','/data/ava-podcasts.sqlite3')
+SECRET=os.getenv('JWT_SECRET','')
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; c.execute('CREATE TABLE IF NOT EXISTS podcasts(id TEXT PRIMARY KEY,user_id TEXT,topic TEXT,title TEXT,duration INTEGER,format TEXT,tone TEXT,audience TEXT,speakers INTEGER,voice_id TEXT,sources TEXT,status TEXT,script TEXT,audio_url TEXT,created_at INTEGER)'); return c
-def owner(auth):return auth.removeprefix('Bearer ')[:100] or 'guest'
+def owner(auth):
+ if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
+ try:
+  token=auth.removeprefix('Bearer '); h,p,s=token.split('.')
+  expected=base64.urlsafe_b64encode(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest()).rstrip(b'=').decode()
+  data=json.loads(base64.urlsafe_b64decode(p+'='*((4-len(p)%4)%4)))
+  if not hmac.compare_digest(s,expected) or data.get('exp',0)<=time.time() or not data.get('sub'): raise ValueError()
+  return data['sub']
+ except Exception: raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
 class Project(BaseModel): topic:str=Field(min_length=2,max_length=1000); duration_minutes:int=Field(ge=20,le=60); format:str='گفت‌وگو'; tone:str='هوشمند و خودمانی'; audience:str='علاقه‌مندان کنجکاو'; speakers:int=Field(default=2,ge=1,le=3); voice_id:str='fa-default'; sources:list[str]=[]
 app=FastAPI(title='Ava Podcast Service',version='1.0')
 @app.get('/health')
