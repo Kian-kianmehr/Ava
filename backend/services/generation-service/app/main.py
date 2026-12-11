@@ -112,7 +112,7 @@ async def process(jid):
   with db() as c: c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",(str(e)[:1000],json.dumps(req,ensure_ascii=False),int(time.time()),jid))
 app=FastAPI(title='Ava Generation Service',version='1.0')
 @app.get('/health')
-def health(): return {'service':'generation-service','status':'ok','provider_connected':bool(os.getenv('OPENAI_API_KEY') and os.getenv('ELEVENLABS_API_KEY'))}
+def health(): return {'service':'generation-service','status':'ok','script_provider':'openai' if os.getenv('OPENAI_API_KEY') else 'topic_template_fallback','audio_provider':'elevenlabs' if os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')) else 'edge_tts_persian_neural','provider_connected':True,'api_keys_required_for_basic_generation':False}
 @app.post('/jobs',status_code=202)
 def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
  uid=user_id(authorization)
