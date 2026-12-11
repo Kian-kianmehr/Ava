@@ -5,7 +5,10 @@ from pydantic import BaseModel,Field
 DB=os.getenv('PODCAST_DB_PATH','/data/ava-podcasts.sqlite3')
 SECRET=os.getenv('JWT_SECRET','')
 def db():
- Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; c.execute('CREATE TABLE IF NOT EXISTS podcasts(id TEXT PRIMARY KEY,user_id TEXT,topic TEXT,title TEXT,duration INTEGER,format TEXT,tone TEXT,audience TEXT,speakers INTEGER,voice_id TEXT,sources TEXT,status TEXT,script TEXT,audio_url TEXT,created_at INTEGER,visibility TEXT NOT NULL DEFAULT \'private\')');\n cols={r['name'] for r in c.execute('PRAGMA table_info(podcasts)').fetchall()};\n if 'visibility' not in cols:c.execute(\"ALTER TABLE podcasts ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'\");\n return c
+ Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; c.execute('CREATE TABLE IF NOT EXISTS podcasts(id TEXT PRIMARY KEY,user_id TEXT,topic TEXT,title TEXT,duration INTEGER,format TEXT,tone TEXT,audience TEXT,speakers INTEGER,voice_id TEXT,sources TEXT,status TEXT,script TEXT,audio_url TEXT,created_at INTEGER,visibility TEXT NOT NULL DEFAULT \'private\')');
+ cols={r['name'] for r in c.execute('PRAGMA table_info(podcasts)').fetchall()};
+ if 'visibility' not in cols:c.execute(\"ALTER TABLE podcasts ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'\");
+ return c
 def owner(auth):
  if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
  try:
@@ -28,7 +31,11 @@ def create(b:Project,authorization:str=Header(default='')):
 def listing(authorization:str=Header(default='')):
  with db() as c:rows=c.execute('SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE user_id=? ORDER BY created_at DESC',(owner(authorization),)).fetchall()
  return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}
-@app.get('/public')\ndef public_listing():\n with db() as c:rows=c.execute(\"SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE visibility='public' AND status='completed' ORDER BY created_at DESC\").fetchall()\n return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}\n@app.get('/projects/{pid}')
+@app.get('/public')
+def public_listing():
+ with db() as c:rows=c.execute(\"SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE visibility='public' AND status='completed' ORDER BY created_at DESC\").fetchall()
+ return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}
+@app.get('/projects/{pid}')
 def get(pid:str,authorization:str=Header(default='')):
  with db() as c:r=c.execute('SELECT * FROM podcasts WHERE id=? AND user_id=?',(pid,owner(authorization))).fetchone()
  if not r:raise HTTPException(404,'پادکست پیدا نشد')
@@ -36,7 +43,8 @@ def get(pid:str,authorization:str=Header(default='')):
 @app.patch('/projects/{pid}')
 def patch(pid:str,b:dict,authorization:str=Header(default='')):
  vals={k:v for k,v in b.items() if k in {'title','status','script','audio_url','visibility'}}
- if 'visibility' in vals and vals['visibility'] not in {'private','public'}:raise HTTPException(400,'visibility must be private or public')\n if not vals:raise HTTPException(400,'فیلد قابل ویرایشی ارسال نشده')
+ if 'visibility' in vals and vals['visibility'] not in {'private','public'}:raise HTTPException(400,'visibility must be private or public')
+ if not vals:raise HTTPException(400,'فیلد قابل ویرایشی ارسال نشده')
  with db() as c:c.execute('UPDATE podcasts SET '+','.join(k+'=?' for k in vals)+' WHERE id=? AND user_id=?',(*vals.values(),pid,owner(authorization)))
  return get(pid,authorization)
 @app.delete('/projects/{pid}',status_code=204)
