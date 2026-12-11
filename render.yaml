@@ -7,6 +7,8 @@ services:
     envVars:
       - key: VITE_API_BASE_URL
         value: https://ava-api-gateway-4vux.onrender.com
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
   - type: web
     name: ava-api-gateway-4vux
     runtime: docker
@@ -48,6 +50,20 @@ services:
       - key: AUTH_DB_PATH
         value: /data/auth.sqlite3
       - key: JWT_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: FRONTEND_URL
+        value: https://ava-podcast-maker.onrender.com
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: 587
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
         sync: false
   - type: web
     name: ava-podcast-service-4vux
