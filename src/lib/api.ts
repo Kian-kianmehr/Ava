@@ -32,5 +32,19 @@ export const api = {
  deleteSource: (id: string) => request<void>("/sources/sources/" + encodeURIComponent(id), { method: "DELETE" }),
  createJob: (input: PodcastInput, podcastId?: string) => request<GenerationJob>("/generation/jobs", post({ ...input, podcast_id: podcastId })),
  job: (id: string) => request<GenerationJob>("/generation/jobs/" + encodeURIComponent(id)),
- cancelJob: (id: string) => request<GenerationJob>("/generation/jobs/" + encodeURIComponent(id) + "/cancel", { method: "POST" })
+ cancelJob: (id: string) => request<GenerationJob>("/generation/jobs/" + encodeURIComponent(id) + "/cancel", { method: "POST" }),
+ audio: async (path: string) => {
+  if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
+  const headers = new Headers();
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", "Bearer " + token);
+  const response = await fetch(baseUrl + path, { headers });
+  if (!response.ok) {
+   const text = await response.text();
+   let detail = text;
+   try { const data = JSON.parse(text); detail = data?.detail ?? data?.message ?? text; } catch {}
+   throw new ApiError(String(detail || "دریافت فایل صوتی ناموفق بود"), response.status, response.status >= 500);
+  }
+  return URL.createObjectURL(await response.blob());
+ }
 };
