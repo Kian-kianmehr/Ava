@@ -30,11 +30,16 @@ def create(b:Project,authorization:str=Header(default='')):
 @app.get('/projects')
 def listing(authorization:str=Header(default='')):
  with db() as c:rows=c.execute('SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE user_id=? ORDER BY created_at DESC',(owner(authorization),)).fetchall()
- return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}
+ return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'].replace('/audio','/audio/public') if r['audio_url'] else None,'script':r['script'],'visibility':r['visibility']} for r in rows]}
 @app.get('/public')
 def public_listing():
  with db() as c:rows=c.execute("SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE visibility='public' AND status='completed' ORDER BY created_at DESC").fetchall()
  return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}
+@app.get('/public/{pid}')
+def public_get(pid:str):
+ with db() as c:r=c.execute("SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE id=? AND visibility='public' AND status='completed'",(pid,)).fetchone()
+ if not r:raise HTTPException(404,'پادکست عمومی پیدا نشد')
+ return dict(r)
 @app.get('/projects/{pid}')
 def get(pid:str,authorization:str=Header(default='')):
  with db() as c:r=c.execute('SELECT * FROM podcasts WHERE id=? AND user_id=?',(pid,owner(authorization))).fetchone()
