@@ -1,7 +1,7 @@
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const tokenKey = "ava_access_token";
 export type Voice = { id: string; name: string; gender: string; description: string; provider: string };
-export type PodcastInput = { topic: string; duration_minutes: number; format: string; tone: string; audience: string; speakers: number; voice_id: string; sources?: string[] };
+export type PodcastInput = { topic: string; duration_minutes: number; format: string; tone: string; audience: string; speakers: number; voice_id: string; visibility?: 'private' | 'public'; sources?: string[] };
 export type Podcast = { id: string; title: string; topic: string; duration_minutes: number; status: string; created_at: string; audio_url?: string; script?: string; voice_id?: string; visibility?: 'private' | 'public' };
 export type GenerationJob = { id: string; status: "queued" | "processing" | "completed" | "failed" | "cancelled"; progress: number; message: string; podcast_id?: string; error?: string; script?: string; audio_url?: string };
 export class ApiError extends Error { constructor(message: string, public status: number, public retryable: boolean) { super(message); } }
