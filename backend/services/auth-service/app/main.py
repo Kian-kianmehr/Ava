@@ -4,13 +4,16 @@ from email.message import EmailMessage
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field, EmailStr
 DB=os.getenv('AUTH_DB_PATH','/data/ava-auth.sqlite3'); SECRET=os.getenv('JWT_SECRET','change-me-in-production')
-GOOGLE_CLIENT_ID=os.getenv('GOOGLE_CLIENT_ID','')
+FRONTEND_URL=os.getenv('FRONTEND_URL','https://ava-podcast-maker.onrender.com').rstrip('/')
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
  c.execute('CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,password_hash TEXT,created_at INTEGER)')
  try:c.execute('ALTER TABLE users ADD COLUMN full_name TEXT')
  except sqlite3.OperationalError:pass
  c.execute('CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL)')
+ c.execute('CREATE TABLE IF NOT EXISTS email_verifications(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL)')
+ try:c.execute('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
+ except sqlite3.OperationalError:pass
  return c
 def b64(x): return base64.urlsafe_b64encode(x).rstrip(b'=').decode()
 def make_token(u):
@@ -21,52 +24,64 @@ def user_response(uid,email,name=''):
  return {'id':uid,'email':email,'full_name':name or ''}
 class Credentials(BaseModel):
  email:EmailStr; password:str=Field(min_length=8,max_length=128); full_name:str=Field(default='',max_length=120)
-class GoogleCredential(BaseModel): credential:str
 class ResetRequest(BaseModel): email:EmailStr
 class ResetPassword(BaseModel): token:str; password:str=Field(min_length=8,max_length=128)
 app=FastAPI(title='Ava Auth Service',version='1.1')
 @app.get('/health')
 def health():return {'service':'auth-service','status':'ok'}
+def send_email(to_email,subject,body):
+ host=os.getenv('SMTP_HOST');sender=os.getenv('SMTP_FROM');user=os.getenv('SMTP_USER');password=os.getenv('SMTP_PASSWORD')
+ if not all((host,sender,user,password)):return False
+ msg=EmailMessage();msg['Subject']=subject;msg['From']=sender;msg['To']=to_email;msg.set_content(body)
+ try:
+  with smtplib.SMTP(host,int(os.getenv('SMTP_PORT','587')),timeout=15) as server:
+   server.starttls();server.login(user,password);server.send_message(msg)
+  return True
+ except Exception:return False
+def create_verification(uid,email):
+ raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
+ with db() as c:c.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+86400))
+ link=FRONTEND_URL+'/verify-email?token='+urllib.parse.quote(raw)
+ sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\\n'+link+'\\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ if not sent:
+  with db() as c:c.execute('DELETE FROM email_verifications WHERE token_hash=?',(digest,))
+ return sent
 @app.post('/register',status_code=201)
 def register(b:Credentials):
  uid=str(uuid.uuid4());email=b.email.lower()
+ if not all(os.getenv(k) for k in ('SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD')):raise HTTPException(503,'ارسال ایمیل تأیید هنوز روی سرور پیکربندی نشده است')
  try:
-  with db() as c:c.execute('INSERT INTO users(id,email,password_hash,created_at,full_name) VALUES(?,?,?,?,?)',(uid,email,hash_password(b.password),int(time.time()),b.full_name.strip()))
+  with db() as c:c.execute('INSERT INTO users(id,email,password_hash,created_at,full_name,email_verified) VALUES(?,?,?,?,?,0)',(uid,email,hash_password(b.password),int(time.time()),b.full_name.strip()))
  except sqlite3.IntegrityError:raise HTTPException(409,'این ایمیل قبلاً ثبت شده است')
- u=user_response(uid,email,b.full_name.strip());return {'access_token':make_token(u),'token_type':'bearer','user':u}
+ if not create_verification(uid,email):
+  with db() as c:c.execute('DELETE FROM users WHERE id=?',(uid,))
+  raise HTTPException(503,'ارسال ایمیل تأیید ناموفق بود. کمی بعد دوباره تلاش کنید.')
+ return {'message':'حساب ساخته شد. لینک تأیید به ایمیل شما ارسال شده است.'}
+@app.post('/verify-email')
+def verify_email(payload:dict):
+ token=payload.get('token','')
+ if not token:raise HTTPException(400,'لینک تأیید نامعتبر است')
+ digest=hashlib.sha256(token.encode()).hexdigest()
+ with db() as c:
+  r=c.execute('SELECT user_id,expires_at FROM email_verifications WHERE token_hash=?',(digest,)).fetchone()
+  if not r or r['expires_at']<int(time.time()):raise HTTPException(400,'لینک تأیید نامعتبر یا منقضی شده است')
+  c.execute('UPDATE users SET email_verified=1 WHERE id=?',(r['user_id'],));c.execute('DELETE FROM email_verifications WHERE user_id=?',(r['user_id'],))
+ return {'message':'ایمیل با موفقیت تأیید شد. حالا وارد حساب شوید.'}
+@app.post('/resend-verification')
+def resend_verification(b:ResetRequest):
+ with db() as c:r=c.execute('SELECT id,email,email_verified FROM users WHERE email=?',(b.email.lower(),)).fetchone()
+ if r and not r['email_verified']:
+  with db() as c:c.execute('DELETE FROM email_verifications WHERE user_id=?',(r['id'],))
+  if not create_verification(r['id'],r['email']):raise HTTPException(503,'ارسال ایمیل تأیید ناموفق بود')
+ return {'message':'اگر حساب تأییدنشده‌ای با این ایمیل وجود داشته باشد، لینک تأیید ارسال می‌شود.'}
 @app.post('/login')
 def login(b:Credentials):
  with db() as c:r=c.execute('SELECT * FROM users WHERE email=?',(b.email.lower(),)).fetchone()
  if not r or not r['password_hash']:raise HTTPException(401,'ایمیل یا رمز عبور اشتباه است')
+ if not r['email_verified']:raise HTTPException(403,'ابتدا ایمیل خود را از طریق لینک ارسال‌شده تأیید کنید')
  stored=base64.b64decode(r['password_hash']);check=hashlib.scrypt(b.password.encode(),salt=stored[:16],n=16384,r=8,p=1)
  if not hmac.compare_digest(stored[16:],check):raise HTTPException(401,'ایمیل یا رمز عبور اشتباه است')
  u=user_response(r['id'],r['email'],r['full_name']);return {'access_token':make_token(u),'token_type':'bearer','user':u}
-@app.post('/google')
-def google_login(b:GoogleCredential):
- if not GOOGLE_CLIENT_ID:raise HTTPException(503,'ورود گوگل هنوز در سرور پیکربندی نشده است')
- try:
-  url='https://oauth2.googleapis.com/tokeninfo?id_token='+urllib.parse.quote(b.credential)
-  with urllib.request.urlopen(url,timeout=8) as response:claims=json.loads(response.read())
- except Exception:raise HTTPException(401,'اعتبارسنجی حساب گوگل ناموفق بود')
- if claims.get('aud')!=GOOGLE_CLIENT_ID or claims.get('iss') not in ('accounts.google.com','https://accounts.google.com') or claims.get('email_verified')!='true':raise HTTPException(401,'هویت گوگل معتبر یا تأییدشده نیست')
- email=claims.get('email','').lower();name=claims.get('name','')[:120]
- if not email:raise HTTPException(401,'ایمیل تأییدشده از گوگل دریافت نشد')
- with db() as c:
-  r=c.execute('SELECT id,email,full_name FROM users WHERE email=?',(email,)).fetchone()
-  if r:uid=r['id'];name=r['full_name'] or name
-  else:
-   uid=str(uuid.uuid4());c.execute('INSERT INTO users(id,email,password_hash,created_at,full_name) VALUES(?,?,?,?,?)',(uid,email,None,int(time.time()),name))
- u=user_response(uid,email,name);return {'access_token':make_token(u),'token_type':'bearer','user':u}
-def send_reset(email,token):
- host=os.getenv('SMTP_HOST');sender=os.getenv('SMTP_FROM');user=os.getenv('SMTP_USER');password=os.getenv('SMTP_PASSWORD')
- if not all((host,sender,user,password)):return False
- link=os.getenv('FRONTEND_URL','https://ava-podcast-maker.onrender.com')+'/reset-password?token='+token
- msg=EmailMessage();msg['Subject']='بازیابی رمز عبور آوا';msg['From']=sender;msg['To']=email
- msg.set_content('برای تغییر رمز عبور حساب آوا از لینک زیر استفاده کنید. این لینک تا ۳۰ دقیقه معتبر است:\n'+link+'\nاگر این درخواست را ثبت نکرده‌اید، این ایمیل را نادیده بگیرید.')
- try:
-  with smtplib.SMTP(host,int(os.getenv('SMTP_PORT','587')),timeout=10) as server:server.starttls();server.login(user,password);server.send_message(msg)
-  return True
- except Exception:return False
 @app.post('/forgot-password')
 def forgot(b:ResetRequest):
  with db() as c:r=c.execute('SELECT id FROM users WHERE email=?',(b.email.lower(),)).fetchone()
@@ -94,4 +109,4 @@ def me(authorization:str=Header(default='')):
  if not r:raise HTTPException(401,'کاربر پیدا نشد')
  return user_response(r['id'],r['email'],r['full_name'])
 @app.get('/contract')
-def contract():return {'service':'auth','implemented':['POST /register','POST /login','POST /google','POST /forgot-password','POST /reset-password','GET /me'],'status':'implemented'}
+def contract():return {'service':'auth','implemented':['POST /register','POST /login','POST /forgot-password','POST /reset-password','GET /me'],'status':'implemented'}
