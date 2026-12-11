@@ -20,8 +20,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const api = {
- register: (full_name: string, email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/register", post({ full_name, email, password })).then(result => { setAccessToken(result.access_token); return result; }),
- googleLogin: (credential: string) => request<{ access_token: string; user: unknown }>("/auth/google", post({ credential })).then(result => { setAccessToken(result.access_token); return result; }),
+ register: (full_name: string, email: string, password: string) => request<{ message: string }>("/auth/register", post({ full_name, email, password })),
+ verifyEmail: (token: string) => request<{ message: string }>("/auth/verify-email", post({ token })),
+ resendVerification: (email: string) => request<{ message: string }>("/auth/resend-verification", post({ email })),
  requestPasswordReset: (email: string) => request<{ message: string }>("/auth/forgot-password", post({ email })),
  resetPassword: (token: string, password: string) => request<{ message: string }>("/auth/reset-password", post({ token, password })),
  login: (email: string, password: string) => request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })).then(result => { setAccessToken(result.access_token); return result; }),
