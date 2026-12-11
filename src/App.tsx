@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, getAccessToken, setAccessToken, type GenerationJob } from "./lib/api";\nimport AuthPage from "./AuthPage";
+import { api, ApiError, getAccessToken, setAccessToken, type GenerationJob } from "./lib/api";
+import AuthPage from "./AuthPage";
 import { ArrowLeft, ArrowUpLeft, AudioLines, BookOpen, Check, ChevronDown, Clock3, Headphones, Languages, Play, Plus, Sparkles, Users, WandSparkles } from "lucide-react";
 
 type Page = "home" | "how" | "ideas" | "create" | "voices" | "library" | "discover";
@@ -22,7 +23,8 @@ export default function App() {
  useEffect(()=>{if(job?.status==="completed")api.podcasts().then(r=>setRecentPodcasts(r.podcasts)).catch(()=>{});},[job?.status]);
  useEffect(()=>{if(!job||!["queued","processing"].includes(job.status))return;const timer=window.setTimeout(()=>api.job(job.id).then(setJob).catch(e=>{setJobError(e.message);setJob(current=>current?{...current}:null);}),2500);return()=>window.clearTimeout(timer);},[job]);
  useEffect(()=>{if(job?.status!=="completed"||!job.audio_url){setAudioBlobUrl("");return;}let disposed=false;let createdUrl="";api.audio(job.audio_url).then(url=>{createdUrl=url;if(disposed){URL.revokeObjectURL(url);return;}setAudioBlobUrl(url);}).catch(e=>setJobError(e.message));return()=>{disposed=true;if(createdUrl)URL.revokeObjectURL(createdUrl);};},[job?.status,job?.audio_url]);
- if (["/login","/register","/forgot-password","/reset-password"].includes(window.location.pathname)) return <AuthPage mode={window.location.pathname==="/login"?"login":window.location.pathname==="/register"?"register":window.location.pathname==="/reset-password"?"reset":"forgot"}/>;\n const go=(p:Page)=>{setPage(p);window.scrollTo({top:0,behavior:"smooth"});};
+ if (["/login","/register","/forgot-password","/reset-password"].includes(window.location.pathname)) return <AuthPage mode={window.location.pathname==="/login"?"login":window.location.pathname==="/register"?"register":window.location.pathname==="/reset-password"?"reset":"forgot"}/>;
+ const go=(p:Page)=>{setPage(p);window.scrollTo({top:0,behavior:"smooth"});};
  const begin=(idea="")=>{if(idea)setTopic(idea);setStep(1);setNotice(false);go("create");};
  const handleAuth=async(e:FormEvent)=>{e.preventDefault();setAuthBusy(true);setAuthError("");try{const result=authMode==="login"?await api.login(authEmail,authPassword):await api.register("",authEmail,authPassword);setAuthUser(result.user);setAuthOpen(false);setAuthPassword("");api.podcasts().then(r=>setRecentPodcasts(r.podcasts)).catch(()=>{});}catch(err){setAuthError(err instanceof ApiError?err.message:"خطا در ورود");}finally{setAuthBusy(false);}};
  const submit=async()=>{if(submitting||!topic.trim()){document.getElementById("topic")?.focus();return;}if(!getAccessToken()){setAuthMode("login");setAuthError("برای ذخیره و تولید پادکست ابتدا وارد حساب آوا شو.");setAuthOpen(true);return;}setSubmitting(true);setNotice(false);setJobError("");setJob(null);try{const input={topic:topic.trim(),duration_minutes:duration,format,tone,audience,speakers,voice_id:voice,visibility,sources:sources.trim()?[sources.trim()]:[]};const project=await api.createPodcast(input);setRecentPodcasts(current=>[project,...current]);if(sources.trim())await api.addSource({text:sources.trim(),title:"منبع افزوده‌شده",podcast_id:project.id});setJob(await api.createJob(input,project.id));}catch(e){setJobError(e instanceof ApiError?e.message:"خطا در ثبت درخواست");}finally{setSubmitting(false);}};
