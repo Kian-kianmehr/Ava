@@ -2,20 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "./lib/api";
 import { ArrowLeft, Eye, EyeOff, Headphones, Sparkles } from "lucide-react";
 
-type Mode = "login" | "register" | "forgot" | "reset";
-
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        id: {
-          initialize: (config: { client_id: string; callback: (response: { credential: string }) => void }) => void;
-          renderButton: (element: HTMLElement, options: Record<string, unknown>) => void;
-        };
-      };
-    };
-  }
-}
+type Mode = "login" | "register" | "forgot" | "reset" | "verify";
 
 export default function AuthPage({ mode }: { mode: Mode }) {
   const [name, setName] = useState("");
@@ -26,11 +13,12 @@ export default function AuthPage({ mode }: { mode: Mode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  useEffect(() => { if (mode === "verify") { const token = new URLSearchParams(window.location.search).get("token") || ""; api.verifyEmail(token).then((result) => setMessage(result.message)).catch((caught) => setError(caught instanceof ApiError ? caught.message : "تأیید ایمیل ناموفق بود.")).finally(() => setBusy(false)); setBusy(true); } }, [mode]);
 
   const title =
     mode === "login" ? "خوش برگشتی" :
     mode === "register" ? "به دنیای آوا خوش اومدی" :
-    mode === "reset" ? "تنظیم رمز عبور جدید" : "بازیابی رمز عبور";
+    mode === "reset" ? "تنظیم رمز عبور جدید" : mode === "verify" ? "تأیید ایمیل" : "بازیابی رمز عبور";
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -54,11 +42,7 @@ export default function AuthPage({ mode }: { mode: Mode }) {
         setMessage("رمز عبور تغییر کرد. حالا وارد حساب شو.");
         window.setTimeout(() => window.location.assign("/login"), 1200);
       } else {
-        const result = mode === "login"
-          ? await api.login(email, password)
-          : await api.register(name, email, password);
-        localStorage.setItem("ava_user", JSON.stringify(result.user));
-        window.location.assign("/?page=library");
+        if (mode === "login") { const result = await api.login(email, password); localStorage.setItem("ava_user", JSON.stringify(result.user)); window.location.assign("/?page=library"); } else { const result = await api.register(name, email, password); setMessage(result.message || "حساب ساخته شد. برای فعال‌سازی، ایمیل خودت را تأیید کن."); }
       }
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "انجام درخواست ناموفق بود. دوباره تلاش کنید.");
@@ -66,39 +50,6 @@ export default function AuthPage({ mode }: { mode: Mode }) {
       setBusy(false);
     }
   };
-
-  const googleLogin = async (credential: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api.googleLogin(credential);
-      localStorage.setItem("ava_user", JSON.stringify(result.user));
-      window.location.assign("/?page=library");
-    } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : "ورود گوگل ناموفق بود.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-    if (!clientId || !window.google || mode === "forgot" || mode === "reset") return;
-    window.google.accounts.id.initialize({
-      client_id: clientId,
-      callback: (response) => void googleLogin(response.credential),
-    });
-    const holder = document.getElementById("google-button");
-    if (holder) {
-      window.google.accounts.id.renderButton(holder, {
-        theme: "outline",
-        size: "large",
-        shape: "pill",
-        width: 320,
-        locale: "fa",
-      });
-    }
-  }, [mode]);
 
   return (
     <main className="auth-page" dir="rtl">
@@ -148,7 +99,7 @@ export default function AuthPage({ mode }: { mode: Mode }) {
                   onChange={(event) => setName(event.target.value)} placeholder="نام و نام خانوادگی" />
               </label>
             )}
-            {mode !== "forgot" && (
+            {mode !== "forgot" && mode !== "verify" && (
               <label>رمز عبور
                 <div className="auth-password">
                   <input type={visible ? "text" : "password"} required minLength={8} maxLength={128}
@@ -185,14 +136,7 @@ export default function AuthPage({ mode }: { mode: Mode }) {
             </button>
           </form>
 
-          {(mode === "login" || mode === "register") && (
-            <>
-              <div className="auth-divider"><span>یا با حساب گوگل ادامه بده</span></div>
-              <div className="google-holder" id="google-button">
-                <p className="google-note">ورود امن با Google Identity Services</p>
-              </div>
-            </>
-          )}
+          {mode === "register" && message && <p className="auth-feedback success" role="status">لینک تأیید به ایمیلت ارسال شد. صندوق ورودی و پوشه Spam را بررسی کن.</p>}
 
           <div className="auth-switch">
             {mode === "login" ? (
