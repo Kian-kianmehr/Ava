@@ -17,7 +17,7 @@ describe("Ava API client", () => {
     .mockResolvedValueOnce(new Response(JSON.stringify({ podcasts: [] }), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
   const { api, getAccessToken } = await import("./api");
-  await api.register("Test User", "a@example.com", "password123");
+  await api.login("a@example.com", "password123");
   expect(getAccessToken()).toBe("test.jwt.token");
   await api.podcasts();
   expect(fetchMock.mock.calls[1][1]?.headers).toBeInstanceOf(Headers);
