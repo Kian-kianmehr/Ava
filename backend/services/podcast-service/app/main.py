@@ -7,7 +7,7 @@ SECRET=os.getenv('JWT_SECRET','')
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; c.execute('CREATE TABLE IF NOT EXISTS podcasts(id TEXT PRIMARY KEY,user_id TEXT,topic TEXT,title TEXT,duration INTEGER,format TEXT,tone TEXT,audience TEXT,speakers INTEGER,voice_id TEXT,sources TEXT,status TEXT,script TEXT,audio_url TEXT,created_at INTEGER,visibility TEXT NOT NULL DEFAULT \'private\')');
  cols={r['name'] for r in c.execute('PRAGMA table_info(podcasts)').fetchall()};
- if 'visibility' not in cols:c.execute(\"ALTER TABLE podcasts ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'\");
+ if 'visibility' not in cols:c.execute("ALTER TABLE podcasts ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'");
  return c
 def owner(auth):
  if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
@@ -33,7 +33,7 @@ def listing(authorization:str=Header(default='')):
  return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}
 @app.get('/public')
 def public_listing():
- with db() as c:rows=c.execute(\"SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE visibility='public' AND status='completed' ORDER BY created_at DESC\").fetchall()
+ with db() as c:rows=c.execute("SELECT id,title,topic,duration,status,created_at,audio_url,script,visibility FROM podcasts WHERE visibility='public' AND status='completed' ORDER BY created_at DESC").fetchall()
  return {'podcasts':[{'id':r['id'],'title':r['title'],'topic':r['topic'],'duration_minutes':r['duration'],'status':r['status'],'created_at':r['created_at'],'audio_url':r['audio_url'],'script':r['script'],'visibility':r['visibility']} for r in rows]}
 @app.get('/projects/{pid}')
 def get(pid:str,authorization:str=Header(default='')):
