@@ -1,7 +1,7 @@
 import os,importlib.util,uuid,hashlib,time
 from pathlib import Path
 from fastapi.testclient import TestClient
-os.environ['JWT_SECRET']='ava-ci-test-secret'
+os.environ['JWT_SECRET']='ava-ci-test-secret';os.environ['SMTP_HOST']='test.local';os.environ['SMTP_PORT']='587';os.environ['SMTP_USER']='ava-ci-test';os.environ['SMTP_PASSWORD']='test-only';os.environ['SMTP_FROM']='noreply@ava.test'
 os.environ['AUTH_DB_PATH']='/tmp/ava-test-auth.sqlite3';os.environ['PODCAST_DB_PATH']='/tmp/ava-test-podcasts.sqlite3';os.environ['SOURCES_DB_PATH']='/tmp/ava-test-sources.sqlite3';os.environ['GENERATION_DB_PATH']='/tmp/ava-test-jobs.sqlite3';os.environ['AUDIO_STORAGE_DIR']='/tmp/ava-test-audio';os.environ.pop('OPENAI_API_KEY',None);os.environ.pop('ELEVENLABS_API_KEY',None)
 def load_app(name,path):
  spec=importlib.util.spec_from_file_location(name,Path(__file__).resolve().parents[1]/path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
