@@ -42,7 +42,7 @@ def create_verification(uid,email):
  raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
  with db() as c:c.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+86400))
  link=FRONTEND_URL+'/verify-email?token='+urllib.parse.quote(raw)
- sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\\n'+link+'\\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\n'+link+'\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
  if not sent:
   with db() as c:c.execute('DELETE FROM email_verifications WHERE token_hash=?',(digest,))
  return sent
