@@ -35,38 +35,43 @@ class JobRequest(BaseModel):
  speakers:int=Field(default=2,ge=1,le=3); voice_id:str='fa-default'; sources:list[str]=[]; podcast_id:str|None=None
 async def script_provider(req):
  agent_url=os.getenv('AVA_AGENT_URL','').rstrip('/')
- if agent_url:
-  service_key=os.getenv('AVA_AGENT_SERVICE_KEY','')
-  if not service_key: raise RuntimeError('AVA_AGENT_SERVICE_KEY is required when AVA_AGENT_URL is configured')
-  payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 else 'single_host','audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\\n'.join(req.get('sources',[]))}
-  headers={'X-Service-Key':service_key}
-  async with httpx.AsyncClient(timeout=httpx.Timeout(30,connect=5)) as client:
-   response=await client.post(agent_url+'/v1/jobs',json=payload,headers=headers)
-   response.raise_for_status()
-   job=response.json()
-   job_id=job.get('job_id')
-   if not job_id: raise RuntimeError('Ava Agent returned an invalid job response')
-   deadline=time.monotonic()+900
-   while time.monotonic()<deadline:
-    await asyncio.sleep(2)
-    status_response=await client.get(agent_url+'/v1/jobs/'+job_id,headers=headers)
-    status_response.raise_for_status()
-    status=status_response.json()
-    state=status.get('state')
-    if state=='failed': raise RuntimeError('Ava Agent failed: '+str(status.get('error') or status.get('message') or 'unknown error'))
-    if state=='cancelled': raise RuntimeError('Ava Agent job was cancelled')
-    if state=='completed':
-     result_response=await client.get(agent_url+'/v1/jobs/'+job_id+'/result',headers=headers)
-     result_response.raise_for_status()
-     result=result_response.json()
-     script=result.get('script')
-     if not isinstance(script,str) or len(script.strip())<200: raise RuntimeError('Ava Agent completed without a valid podcast script')
-     return script
-  raise RuntimeError('Ava Agent job timed out after 15 minutes')
+ service_key=os.getenv('AVA_AGENT_SERVICE_KEY','')
+ agent_error=None
+ if agent_url and service_key:
+  try:
+   payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 else 'single_host','audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\\n'.join(req.get('sources',[]))}
+   headers={'X-Service-Key':service_key}
+   async with httpx.AsyncClient(timeout=httpx.Timeout(30,connect=5)) as client:
+    response=await client.post(agent_url+'/v1/jobs',json=payload,headers=headers)
+    response.raise_for_status()
+    job=response.json()
+    job_id=job.get('job_id')
+    if not job_id: raise RuntimeError('Ava Agent returned an invalid job response')
+    deadline=time.monotonic()+900
+    while time.monotonic()<deadline:
+     await asyncio.sleep(2)
+     status_response=await client.get(agent_url+'/v1/jobs/'+job_id,headers=headers)
+     status_response.raise_for_status()
+     status=status_response.json()
+     state=status.get('state')
+     if state=='failed': raise RuntimeError('Ava Agent failed: '+str(status.get('error') or status.get('message') or 'unknown error'))
+     if state=='cancelled': raise RuntimeError('Ava Agent job was cancelled')
+     if state=='completed':
+      result_response=await client.get(agent_url+'/v1/jobs/'+job_id+'/result',headers=headers)
+      result_response.raise_for_status()
+      result=result_response.json()
+      script=result.get('script')
+      if not isinstance(script,str) or len(script.strip())<200: raise RuntimeError('Ava Agent completed without a valid podcast script')
+      return script
+    raise RuntimeError('Ava Agent job timed out after 15 minutes')
+  except Exception as exc:
+   agent_error=str(exc)[:300]
  key=os.getenv('OPENAI_API_KEY')
- if not key: return local_persian_script(req)
+ if not key:
+  return local_persian_script(req)
  words=req['duration_minutes']*115
  prompt='Write a long coherent Persian spoken podcast script around '+str(words)+' words. Topic: '+req['topic']+'. Format: '+req['format']+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. Speakers: '+str(req['speakers'])+'. Source notes: '+str(req.get('sources',[]))+'. Include an engaging opening, detailed educational body, natural transitions and conclusion. Return only spoken script in Persian.'
+ if agent_error: prompt+='\\nThe research agent was unavailable; do not claim live research or invent citations. Use careful general knowledge and mark uncertainty.'
  async with httpx.AsyncClient(timeout=240) as c:
   r=await c.post('https://api.openai.com/v1/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':os.getenv('OPENAI_MODEL','gpt-4o-mini'),'messages':[{'role':'user','content':prompt}],'temperature':0.65})
   r.raise_for_status(); return r.json()['choices'][0]['message']['content']
@@ -116,7 +121,7 @@ async def process(jid):
   with db() as c: c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",(str(e)[:1000],json.dumps(req,ensure_ascii=False),int(time.time()),jid))
 app=FastAPI(title='Ava Generation Service',version='1.0')
 @app.get('/health')
-def health(): return {'service':'generation-service','status':'ok','script_provider':'openai' if os.getenv('OPENAI_API_KEY') else 'topic_template_fallback','audio_provider':'elevenlabs' if os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')) else 'edge_tts_persian_neural','provider_connected':True,'api_keys_required_for_basic_generation':False}
+def health():\n agent_configured=bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY'))\n openai_configured=bool(os.getenv('OPENAI_API_KEY'))\n elevenlabs_configured=bool(os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')))\n return {'service':'generation-service','status':'ok','script_provider':'ava-agent' if agent_configured else 'openai' if openai_configured else 'topic_template_fallback','agent_configured':agent_configured,'openai_configured':openai_configured,'audio_provider':'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural','provider_connected':agent_configured or openai_configured,'api_keys_required_for_basic_generation':False}
 @app.post('/jobs',status_code=202)
 def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
  uid=user_id(authorization)
