@@ -1,9 +1,11 @@
 import base64, hashlib, hmac, json, os, sqlite3, time, uuid, secrets, smtplib, urllib.request, urllib.parse
 from pathlib import Path
 from email.message import EmailMessage
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request
 from pydantic import BaseModel, Field, EmailStr
 DB=os.getenv('AUTH_DB_PATH','/data/ava-auth.sqlite3'); SECRET=os.getenv('JWT_SECRET','change-me-in-production')
+RATE_LIMIT_WINDOW=900
+RATE_LIMIT_MAX=int(os.getenv('AUTH_RATE_LIMIT_MAX','8'))
 FRONTEND_URL=os.getenv('FRONTEND_URL','https://ava-podcast-maker.onrender.com').rstrip('/')
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
@@ -12,10 +14,20 @@ def db():
  except sqlite3.OperationalError:pass
  c.execute('CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL)')
  c.execute('CREATE TABLE IF NOT EXISTS email_verifications(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at INTEGER NOT NULL)')
+ c.execute('CREATE TABLE IF NOT EXISTS auth_rate_limits(bucket TEXT NOT NULL,identity TEXT NOT NULL,created_at INTEGER NOT NULL)')
+ c.execute('CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_lookup ON auth_rate_limits(bucket,identity,created_at)')
  try:c.execute('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1')
  except sqlite3.OperationalError:pass
  return c
 def b64(x): return base64.urlsafe_b64encode(x).rstrip(b'=').decode()
+def enforce_rate_limit(bucket,identity,limit=RATE_LIMIT_MAX):
+ now=int(time.time()); identity=(identity or 'unknown')[:200]
+ with db() as c:
+  c.execute('DELETE FROM auth_rate_limits WHERE created_at<?',(now-RATE_LIMIT_WINDOW,))
+  count=c.execute('SELECT COUNT(*) FROM auth_rate_limits WHERE bucket=? AND identity=? AND created_at>=?',(bucket,identity,now-RATE_LIMIT_WINDOW)).fetchone()[0]
+  if count>=limit: raise HTTPException(429,'تعداد درخواست‌ها بیش از حد مجاز است. ۱۵ دقیقه دیگر دوباره تلاش کنید.')
+  c.execute('INSERT INTO auth_rate_limits VALUES(?,?,?)',(bucket,identity,now))
+def request_identity(request): return request.client.host if request.client else 'unknown'
 def make_token(u):
  h=b64(b'{"alg":"HS256","typ":"JWT"}'); p=b64(json.dumps({'sub':u['id'],'email':u['email'],'exp':int(time.time())+86400}).encode()); s=b64(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest()); return h+'.'+p+'.'+s
 def hash_password(password):
@@ -92,7 +104,7 @@ def forgot(b:ResetRequest):
  if r:
   raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
   with db() as c:c.execute('INSERT INTO password_resets VALUES(?,?,?)',(digest,r['id'],int(time.time())+1800))
-  send_reset(b.email.lower(),raw)
+  if not send_reset(b.email.lower(),raw):\n   with db() as c:c.execute('DELETE FROM password_resets WHERE token_hash=?',(digest,))
  return {'message':'اگر این ایمیل در آوا ثبت شده باشد، لینک بازیابی ارسال می‌شود.'}
 @app.post('/reset-password')
 def reset_password(b:ResetPassword):
