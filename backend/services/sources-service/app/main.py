@@ -1,4 +1,5 @@
 import base64, hashlib, hmac, json, os, sqlite3, time, uuid
+import urllib.request, urllib.error
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel
@@ -6,7 +7,8 @@ from pydantic import BaseModel
 DB=os.getenv('SOURCES_DB_PATH','/data/ava-sources.sqlite3')
 SECRET=os.getenv('JWT_SECRET','')
 def user_id(auth):
-    if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
+    if not SECRET:
+        return auth_service_user_id(auth)
     try:
         token=auth.removeprefix('Bearer ')
         h,p,s=token.split('.')
@@ -15,6 +17,25 @@ def user_id(auth):
         if not hmac.compare_digest(s,expected) or data.get('exp',0)<=time.time() or not data.get('sub'): raise ValueError()
         return data['sub']
     except Exception: raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
+
+def auth_service_user_id(auth):
+    if not auth.startswith("Bearer "):
+        raise HTTPException(401, "توکن ورود ارسال نشده است")
+    auth_url = os.getenv("AUTH_SERVICE_URL", "https://ava-auth-service-4vux.onrender.com").rstrip("/")
+    request = urllib.request.Request(auth_url + "/me", headers={"Authorization": auth})
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not result.get("id"):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        return result["id"]
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
+    except urllib.error.URLError:
+        raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
+
 def db():
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     c=sqlite3.connect(DB); c.row_factory=sqlite3.Row
