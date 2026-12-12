@@ -64,7 +64,8 @@ def create_verification(uid,email):
  return sent
 @app.post('/register',status_code=201)
 def register(b:Credentials,request:Request):
- enforce_rate_limit('register-ip',request_identity(request),30)\n enforce_rate_limit('register-email',b.email.lower(),3)
+ enforce_rate_limit('register-ip',request_identity(request),30)
+ enforce_rate_limit('register-email',b.email.lower(),3)
  uid=str(uuid.uuid4());email=b.email.lower()
  if not all(os.getenv(k) for k in ('SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD')):raise HTTPException(503,'ارسال ایمیل تأیید هنوز روی سرور پیکربندی نشده است')
  try:
