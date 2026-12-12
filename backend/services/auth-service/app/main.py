@@ -39,6 +39,10 @@ class Credentials(BaseModel):
 class ResetRequest(BaseModel): email:EmailStr
 class ResetPassword(BaseModel): token:str; password:str=Field(min_length=8,max_length=128)
 app=FastAPI(title='Ava Auth Service',version='1.1')
+@app.on_event('startup')
+def validate_production_secret():
+ if os.getenv('ENVIRONMENT','').lower()=='production' and (not os.getenv('JWT_SECRET') or len(SECRET)<32 or SECRET=='change-me-in-production'):
+  raise RuntimeError('JWT_SECRET must be a strong, unique secret (32+ characters) in production')
 @app.get('/health')
 def health():return {'service':'auth-service','status':'ok'}
 def send_email(to_email,subject,body):
@@ -59,7 +63,8 @@ def create_verification(uid,email):
   with db() as c:c.execute('DELETE FROM email_verifications WHERE token_hash=?',(digest,))
  return sent
 @app.post('/register',status_code=201)
-def register(b:Credentials):
+def register(b:Credentials,request:Request):
+ enforce_rate_limit('register',request_identity(request),5)
  uid=str(uuid.uuid4());email=b.email.lower()
  if not all(os.getenv(k) for k in ('SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD')):raise HTTPException(503,'ارسال ایمیل تأیید هنوز روی سرور پیکربندی نشده است')
  try:
@@ -80,14 +85,18 @@ def verify_email(payload:dict):
   c.execute('UPDATE users SET email_verified=1 WHERE id=?',(r['user_id'],));c.execute('DELETE FROM email_verifications WHERE user_id=?',(r['user_id'],))
  return {'message':'ایمیل با موفقیت تأیید شد. حالا وارد حساب شوید.'}
 @app.post('/resend-verification')
-def resend_verification(b:ResetRequest):
+def resend_verification(b:ResetRequest,request:Request):
+ enforce_rate_limit('resend-verification-ip',request_identity(request),4)
+ enforce_rate_limit('resend-verification-email',b.email.lower(),3)
  with db() as c:r=c.execute('SELECT id,email,email_verified FROM users WHERE email=?',(b.email.lower(),)).fetchone()
  if r and not r['email_verified']:
   with db() as c:c.execute('DELETE FROM email_verifications WHERE user_id=?',(r['id'],))
   if not create_verification(r['id'],r['email']):raise HTTPException(503,'ارسال ایمیل تأیید ناموفق بود')
  return {'message':'اگر حساب تأییدنشده‌ای با این ایمیل وجود داشته باشد، لینک تأیید ارسال می‌شود.'}
 @app.post('/login')
-def login(b:Credentials):
+def login(b:Credentials,request:Request):
+ enforce_rate_limit('login-ip',request_identity(request),12)
+ enforce_rate_limit('login-email',b.email.lower(),8)
  with db() as c:r=c.execute('SELECT * FROM users WHERE email=?',(b.email.lower(),)).fetchone()
  if not r or not r['password_hash']:raise HTTPException(401,'ایمیل یا رمز عبور اشتباه است')
  if not r['email_verified']:raise HTTPException(403,'ابتدا ایمیل خود را از طریق لینک ارسال‌شده تأیید کنید')
@@ -99,7 +108,9 @@ def send_reset(to_email,raw_token):
  sent=send_email(to_email,'بازیابی رمز عبور آوا','برای تنظیم رمز عبور جدید روی لینک زیر بزنید. لینک تا ۳۰ دقیقه معتبر است:\n'+link+'\nاگر شما درخواست بازیابی نکرده‌اید، این ایمیل را نادیده بگیرید.')
  return sent
 @app.post('/forgot-password')
-def forgot(b:ResetRequest):
+def forgot(b:ResetRequest,request:Request):
+ enforce_rate_limit('forgot-password-ip',request_identity(request),8)
+ enforce_rate_limit('forgot-password-email',b.email.lower(),3)
  with db() as c:r=c.execute('SELECT id FROM users WHERE email=?',(b.email.lower(),)).fetchone()
  if r:
   raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
@@ -118,8 +129,12 @@ def reset_password(b:ResetPassword):
 @app.get('/me')
 def me(authorization:str=Header(default='')):
  try:
-  h,p,s=authorization.removeprefix('Bearer ').split('.');expected=b64(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest());data=json.loads(base64.urlsafe_b64decode(p+'='*((4-len(p)%4)%4)))
-  if not hmac.compare_digest(s,expected) or data['exp']<time.time():raise ValueError()
+  if not authorization.startswith('Bearer '): raise ValueError()
+  h,p,s=authorization[7:].split('.')
+  header=json.loads(base64.urlsafe_b64decode(h+'='*((4-len(h)%4)%4)))
+  data=json.loads(base64.urlsafe_b64decode(p+'='*((4-len(p)%4)%4)))
+  expected=b64(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest())
+  if header.get('alg')!='HS256' or header.get('typ')!='JWT' or not hmac.compare_digest(s,expected) or int(data['exp'])<time.time() or not data.get('sub'):raise ValueError()
  except Exception:raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
  with db() as c:r=c.execute('SELECT id,email,full_name FROM users WHERE id=?',(data['sub'],)).fetchone()
  if not r:raise HTTPException(401,'کاربر پیدا نشد')
