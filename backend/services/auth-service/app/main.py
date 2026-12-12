@@ -115,7 +115,8 @@ def forgot(b:ResetRequest,request:Request):
  if r:
   raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
   with db() as c:c.execute('INSERT INTO password_resets VALUES(?,?,?)',(digest,r['id'],int(time.time())+1800))
-  if not send_reset(b.email.lower(),raw):\n   with db() as c:c.execute('DELETE FROM password_resets WHERE token_hash=?',(digest,))
+  if not send_reset(b.email.lower(),raw):
+   with db() as c:c.execute('DELETE FROM password_resets WHERE token_hash=?',(digest,))
  return {'message':'اگر این ایمیل در آوا ثبت شده باشد، لینک بازیابی ارسال می‌شود.'}
 @app.post('/reset-password')
 def reset_password(b:ResetPassword):
