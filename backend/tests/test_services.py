@@ -77,3 +77,13 @@ def test_password_reset_flow():
  assert c.post('/reset-password',json={'token':reset_token,'password':'new-password-123'}).status_code==200
  assert c.post('/login',json={'email':email,'password':'password-1234'}).status_code==401
  assert c.post('/login',json={'email':email,'password':'new-password-123'}).status_code==200
+
+
+def test_mvp_registration_without_smtp(monkeypatch):
+ c=TestClient(auth.app);email=f'{uuid.uuid4()}@example.com'
+ for key in ('SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD'):monkeypatch.delenv(key,raising=False)
+ r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
+ assert 'SMTP' in r.json()['message']
+ login=c.post('/login',json={'email':email,'password':'password-1234'});assert login.status_code==200
+ with auth.db() as conn:verified=conn.execute('SELECT email_verified FROM users WHERE email=?',(email,)).fetchone()[0]
+ assert verified==1
