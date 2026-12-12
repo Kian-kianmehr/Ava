@@ -121,7 +121,11 @@ async def process(jid):
   with db() as c: c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",(str(e)[:1000],json.dumps(req,ensure_ascii=False),int(time.time()),jid))
 app=FastAPI(title='Ava Generation Service',version='1.0')
 @app.get('/health')
-def health():\n agent_configured=bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY'))\n openai_configured=bool(os.getenv('OPENAI_API_KEY'))\n elevenlabs_configured=bool(os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')))\n return {'service':'generation-service','status':'ok','script_provider':'ava-agent' if agent_configured else 'openai' if openai_configured else 'topic_template_fallback','agent_configured':agent_configured,'openai_configured':openai_configured,'audio_provider':'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural','provider_connected':agent_configured or openai_configured,'api_keys_required_for_basic_generation':False}
+def health():
+ agent_configured=bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY'))
+ openai_configured=bool(os.getenv('OPENAI_API_KEY'))
+ elevenlabs_configured=bool(os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')))
+ return {'service':'generation-service','status':'ok','script_provider':'ava-agent' if agent_configured else 'openai' if openai_configured else 'topic_template_fallback','agent_configured':agent_configured,'openai_configured':openai_configured,'audio_provider':'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural','provider_connected':agent_configured or openai_configured,'api_keys_required_for_basic_generation':False}
 @app.post('/jobs',status_code=202)
 def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
  uid=user_id(authorization)
