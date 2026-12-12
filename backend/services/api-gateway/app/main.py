@@ -30,7 +30,10 @@ async def health():
 async def proxy(service:str,request:Request,path:str=''):
  base=SERVICES.get(service)
  if not base:raise HTTPException(404,'Unknown service route')
- try:upstream=await client.request(request.method,(base+'/'+path).rstrip('/'),params=request.query_params,content=await request.body(),headers={k:v for k,v in request.headers.items() if k.lower() not in {'host','content-length','origin','x-forwarded-for'}}\n  if request.client: headers['x-forwarded-for']=request.client.host)
+ try:
+  headers={k:v for k,v in request.headers.items() if k.lower() not in {'host','content-length','origin','x-forwarded-for'}}
+  if request.client: headers['x-forwarded-for']=request.client.host
+  upstream=await client.request(request.method,(base+'/'+path).rstrip('/'),params=request.query_params,content=await request.body(),headers=headers)
  except httpx.RequestError as exc:raise HTTPException(502,detail='Upstream service unavailable: '+service) from exc
  headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
  return Response(content=upstream.content,status_code=upstream.status_code,headers=headers)
