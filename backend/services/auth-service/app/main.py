@@ -27,7 +27,7 @@ def enforce_rate_limit(bucket,identity,limit=RATE_LIMIT_MAX):
   count=c.execute('SELECT COUNT(*) FROM auth_rate_limits WHERE bucket=? AND identity=? AND created_at>=?',(bucket,identity,now-RATE_LIMIT_WINDOW)).fetchone()[0]
   if count>=limit: raise HTTPException(429,'تعداد درخواست‌ها بیش از حد مجاز است. ۱۵ دقیقه دیگر دوباره تلاش کنید.')
   c.execute('INSERT INTO auth_rate_limits VALUES(?,?,?)',(bucket,identity,now))
-def request_identity(request): return request.client.host if request.client else 'unknown'
+def request_identity(request): return request.headers.get('x-forwarded-for') or (request.client.host if request.client else 'unknown')
 def make_token(u):
  h=b64(b'{"alg":"HS256","typ":"JWT"}'); p=b64(json.dumps({'sub':u['id'],'email':u['email'],'exp':int(time.time())+86400}).encode()); s=b64(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest()); return h+'.'+p+'.'+s
 def hash_password(password):
@@ -41,7 +41,7 @@ class ResetPassword(BaseModel): token:str; password:str=Field(min_length=8,max_l
 app=FastAPI(title='Ava Auth Service',version='1.1')
 @app.on_event('startup')
 def validate_production_secret():
- if os.getenv('ENVIRONMENT','').lower()=='production' and (not os.getenv('JWT_SECRET') or len(SECRET)<32 or SECRET=='change-me-in-production'):
+ if (os.getenv('ENVIRONMENT','').lower()=='production' or os.getenv('RENDER')) and (not os.getenv('JWT_SECRET') or len(SECRET)<32 or SECRET=='change-me-in-production'):
   raise RuntimeError('JWT_SECRET must be a strong, unique secret (32+ characters) in production')
 @app.get('/health')
 def health():return {'service':'auth-service','status':'ok'}
