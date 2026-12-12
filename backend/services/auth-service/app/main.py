@@ -67,16 +67,15 @@ def register(b:Credentials,request:Request):
  enforce_rate_limit('register-ip',request_identity(request),30)
  enforce_rate_limit('register-email',b.email.lower(),3)
  uid=str(uuid.uuid4());email=b.email.lower()
- smtp_configured=all(os.getenv(k) for k in ('SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD'))
  try:
-  with db() as c:c.execute('INSERT INTO users(id,email,password_hash,created_at,full_name,email_verified) VALUES(?,?,?,?,?,?)',(uid,email,hash_password(b.password),int(time.time()),b.full_name.strip(),0 if smtp_configured else 1))
+  with db() as c:c.execute('INSERT INTO users(id,email,password_hash,created_at,full_name,email_verified) VALUES(?,?,?,?,?,?)',(uid,email,hash_password(b.password),int(time.time()),b.full_name.strip(),0))
  except sqlite3.IntegrityError:raise HTTPException(409,'این ایمیل قبلاً ثبت شده است')
- if smtp_configured:
-  if not create_verification(uid,email):
-   with db() as c:c.execute('DELETE FROM users WHERE id=?',(uid,))
-   raise HTTPException(503,'ارسال ایمیل تأیید ناموفق بود. کمی بعد دوباره تلاش کنید.')
-  return {'message':'حساب ساخته شد. لینک تأیید به ایمیل شما ارسال شده است.'}
- return {'message':'حساب ساخته شد و می‌توانید وارد شوید. تأیید ایمیل تا زمان تنظیم سرویس ایمیل غیرفعال است.'}
+ if not create_verification(uid,email):
+  with db() as c:
+   c.execute('DELETE FROM email_verifications WHERE user_id=?',(uid,))
+   c.execute('DELETE FROM users WHERE id=?',(uid,))
+  raise HTTPException(503,'حساب ساخته نشد؛ ارسال ایمیل تأیید در حال حاضر در دسترس نیست. تنظیمات SMTP را بررسی کنید و دوباره تلاش کنید.')
+ return {'message':'حساب ساخته شد. لینک تأیید به ایمیل شما ارسال شده است.'}
 @app.post('/verify-email')
 def verify_email(payload:dict):
  token=payload.get('token','')
