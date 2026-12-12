@@ -6,6 +6,8 @@ import os
 import sqlite3
 import time
 import uuid
+import urllib.request
+import urllib.error
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
@@ -34,7 +36,7 @@ def db():
 
 def owner(auth):
     if not SECRET:
-        raise HTTPException(503, "JWT_SECRET is not configured")
+        return auth_service_user_id(auth)
     try:
         token = auth.removeprefix("Bearer ")
         header, payload, signature = token.split(".")
@@ -47,6 +49,24 @@ def owner(auth):
         return data["sub"]
     except Exception:
         raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+
+def auth_service_user_id(auth):
+    if not auth.startswith("Bearer "):
+        raise HTTPException(401, "توکن ورود ارسال نشده است")
+    auth_url = os.getenv("AUTH_SERVICE_URL", "https://ava-auth-service-4vux.onrender.com").rstrip("/")
+    request = urllib.request.Request(auth_url + "/me", headers={"Authorization": auth})
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not result.get("id"):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        return result["id"]
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
+    except urllib.error.URLError:
+        raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
 
 
 class Project(BaseModel):
