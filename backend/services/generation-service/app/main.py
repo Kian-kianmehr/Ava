@@ -3,6 +3,8 @@ from pathlib import Path
 import httpx
 import edge_tts
 import importlib.util
+import urllib.request
+import urllib.error
 _LOCAL_SCRIPT_SPEC = importlib.util.spec_from_file_location('ava_local_script', Path(__file__).with_name('local_script.py'))
 _LOCAL_SCRIPT = importlib.util.module_from_spec(_LOCAL_SCRIPT_SPEC)
 _LOCAL_SCRIPT_SPEC.loader.exec_module(_LOCAL_SCRIPT)
@@ -13,7 +15,8 @@ from pydantic import BaseModel, Field
 DB=os.getenv('GENERATION_DB_PATH','/tmp/ava-jobs.sqlite3')
 SECRET=os.getenv('JWT_SECRET','')
 def user_id(auth):
- if not SECRET: raise HTTPException(503,'JWT_SECRET is not configured')
+ if not SECRET:
+  return auth_service_user_id(auth)
  try:
   token=auth.removeprefix('Bearer '); h,p,s=token.split('.')
   expected=base64.urlsafe_b64encode(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest()).rstrip(b'=').decode()
@@ -21,6 +24,25 @@ def user_id(auth):
   if not hmac.compare_digest(s,expected) or data.get('exp',0)<=time.time() or not data.get('sub'): raise ValueError()
   return data['sub']
  except Exception: raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
+
+def auth_service_user_id(auth):
+    if not auth.startswith("Bearer "):
+        raise HTTPException(401, "توکن ورود ارسال نشده است")
+    auth_url = os.getenv("AUTH_SERVICE_URL", "https://ava-auth-service-4vux.onrender.com").rstrip("/")
+    request = urllib.request.Request(auth_url + "/me", headers={"Authorization": auth})
+    try:
+        with urllib.request.urlopen(request, timeout=12) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not result.get("id"):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        return result["id"]
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
+    except urllib.error.URLError:
+        raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
+
 AUDIO_DIR=Path(os.getenv('AUDIO_STORAGE_DIR','/tmp/ava-audio')); AUDIO_DIR.mkdir(parents=True,exist_ok=True)
 def db():
  Path(DB).parent.mkdir(parents=True,exist_ok=True)
