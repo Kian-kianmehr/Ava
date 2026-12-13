@@ -54,7 +54,8 @@ describe("Ava API client", () => {
 
 it("reports successful non-JSON responses with a correlation ID and avoids retrying ambiguous POSTs", async () => {
   vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
-  const fetchMock = vi.fn().mockResolvedValue(new Response("<html>Render proxy error</html>", { status: 200, headers: { "content-type": "text/html" } }));\n  vi.stubGlobal("fetch", fetchMock);
+  const fetchMock = vi.fn().mockResolvedValue(new Response("<html>Render proxy error</html>", { status: 200, headers: { "content-type": "text/html" } }));
+  vi.stubGlobal("fetch", fetchMock);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { api, ApiError } = await import("./api");
   const error = await api.register("Test User", "test@example.com", "password123").catch(e => e);
