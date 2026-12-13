@@ -50,12 +50,12 @@ export default function App() {
     try {
       const input = {
         topic: cleanTopic,
-        duration_minutes: 20,
-        format: "مستند",
-        tone: "هوشمند، روان، جذاب و خودمانی",
+        duration_minutes: duration,
+        format,
+        tone,
         audience: "شنونده کنجکاو",
-        speakers: 1,
-        voice_id: "fa-default",
+        speakers,
+        voice_id: voice,
         visibility: "private" as const,
         sources: []
       };
