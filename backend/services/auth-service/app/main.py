@@ -46,6 +46,18 @@ def validate_production_secret():
   raise RuntimeError('JWT_SECRET must be a strong, unique secret (32+ characters) in production')
 @app.get('/health')
 def health():return {'service':'auth-service','status':'ok'}
+@app.post('/guest',status_code=201)
+def guest_session(request:Request):
+ # Guest identities are short-lived and rate-limited; they enable prompt-first
+ # podcast creation without exposing any existing account or its data.
+ enforce_rate_limit('guest-session-ip',request_identity(request),10)
+ uid='guest_'+str(uuid.uuid4())
+ header=b64(b'{"alg":"HS256","typ":"JWT"}')
+ payload=b64(json.dumps({'sub':uid,'guest':True,'exp':int(time.time())+21600},separators=(',',':')).encode())
+ signature=b64(hmac.new(SECRET.encode(),(header+'.'+payload).encode(),hashlib.sha256).digest())
+ token=header+'.'+payload+'.'+signature
+ return {'access_token':token,'token_type':'bearer','expires_in':21600,'user':{'id':uid,'guest':True}}
+
 def send_email(to_email,subject,body):
  resend_key=os.getenv('RESEND_API_KEY');sender=os.getenv('EMAIL_FROM') or os.getenv('SMTP_FROM')
  if resend_key and sender:
