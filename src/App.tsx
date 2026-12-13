@@ -54,6 +54,8 @@ export default function App() {
         visibility: "private" as const,
         sources: []
       };
+      // Create a short-lived, private guest identity automatically so the user can generate without signup.
+      await api.guestSession();
       const project = await api.createPodcast(input);
       setJob(await api.createJob(input, project.id));
     } catch (e) {
