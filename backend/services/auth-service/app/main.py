@@ -47,7 +47,6 @@ def validate_production_secret():
 @app.get('/health')
 def health():return {'service':'auth-service','status':'ok'}
 def send_email(to_email,subject,body):
- # Resend API is the simplest hosted option; SMTP remains supported as fallback.
  resend_key=os.getenv('RESEND_API_KEY');sender=os.getenv('EMAIL_FROM') or os.getenv('SMTP_FROM')
  if resend_key and sender:
   try:
@@ -56,11 +55,11 @@ def send_email(to_email,subject,body):
    with urllib.request.urlopen(request,timeout=20) as response:
     return 200<=response.status<300
   except urllib.error.HTTPError as error:
-   # Log provider diagnostics without recording API keys, message bodies, or recipient addresses.
    try:
-    provider_error=json.loads(error.read().decode('utf-8')).get('name','unknown_provider_error')
+    provider_payload=json.loads(error.read().decode('utf-8'))
+    provider_error=str(provider_payload.get('message') or provider_payload.get('name') or provider_payload.get('error') or 'unknown_provider_error')[:300]
    except Exception: provider_error='unknown_provider_error'
-   logger.error('Resend delivery rejected: http_status=%s provider_error=%s',error.code,provider_error)
+   logger.error('Resend delivery rejected: http_status=%s provider_message=%s',error.code,provider_error)
    return False
   except Exception as error:
    logger.error('Resend delivery failed: exception_type=%s',type(error).__name__)
@@ -72,7 +71,9 @@ def send_email(to_email,subject,body):
   with smtplib.SMTP(host,int(os.getenv('SMTP_PORT','587')),timeout=15) as server:
    server.starttls();server.login(user,password);server.send_message(msg)
   return True
- except Exception:return False
+ except Exception as error:
+  logger.error('SMTP delivery failed: exception_type=%s',type(error).__name__)
+  return False
 @app.get('/readiness')
 def readiness():
  resend=bool(os.getenv('RESEND_API_KEY') and os.getenv('EMAIL_FROM'))
@@ -82,7 +83,7 @@ def create_verification(uid,email):
  raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
  with db() as c:c.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+86400))
  link=FRONTEND_URL+'/verify-email?token='+urllib.parse.quote(raw)
- sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\n'+link+'\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\\n'+link+'\\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
  if not sent:
   with db() as c:c.execute('DELETE FROM email_verifications WHERE token_hash=?',(digest,))
  return sent
@@ -131,7 +132,7 @@ def login(b:Credentials,request:Request):
  u=user_response(r['id'],r['email'],r['full_name']);return {'access_token':make_token(u),'token_type':'bearer','user':u}
 def send_reset(to_email,raw_token):
  link=FRONTEND_URL+'/reset-password?token='+urllib.parse.quote(raw_token)
- sent=send_email(to_email,'بازیابی رمز عبور آوا','برای تنظیم رمز عبور جدید روی لینک زیر بزنید. لینک تا ۳۰ دقیقه معتبر است:\n'+link+'\nاگر شما درخواست بازیابی نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ sent=send_email(to_email,'بازیابی رمز عبور آوا','برای تنظیم رمز عبور جدید روی لینک زیر بزنید. لینک تا ۳۰ دقیقه معتبر است:\\n'+link+'\\nاگر شما درخواست بازیابی نکرده‌اید، این ایمیل را نادیده بگیرید.')
  return sent
 @app.post('/forgot-password')
 def forgot(b:ResetRequest,request:Request):
