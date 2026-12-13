@@ -9,7 +9,7 @@ export function setAccessToken(token: string | null) { if (token) localStorage.s
 export function getAccessToken() { return localStorage.getItem(tokenKey); }
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
  if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
- const controller = new AbortController(); const timer = window.setTimeout(() => controller.abort(), 20000);
+ const controller = new AbortController();\n // Render free services can cold-start on the first auth request; do not abort signup/login after 20s.\n const timeoutMs = path.startsWith("/auth/") ? 120000 : 30000;\n const timer = window.setTimeout(() => controller.abort(), timeoutMs);
  const headers = new Headers(init.headers); if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
  headers.set("Accept", "application/json");
  const token = getAccessToken(); if (token) headers.set("Authorization", "Bearer " + token);
@@ -38,7 +38,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
  } catch (e) {
   if (e instanceof ApiError) throw e;
-  if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("زمان پاسخ سرور تمام شد؛ دوباره تلاش کنید", 0, true);
+  if (e instanceof DOMException && e.name === "AbortError") throw new ApiError(path.startsWith("/auth/") ? "سرویس ورود و ثبت‌نام در حال بیدار شدن است یا پاسخ آن طول کشیده؛ تا ۲ دقیقه منتظر ماندیم و زمان تمام شد. چند دقیقه بعد دوباره تلاش کن." : "زمان پاسخ سرور تمام شد؛ دوباره تلاش کنید", 0, true);
   throw new ApiError("ارتباط با سرور برقرار نشد؛ اینترنت و آدرس API را بررسی کنید", 0, true);
  } finally { window.clearTimeout(timer); }
 }
