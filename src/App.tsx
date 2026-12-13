@@ -18,7 +18,8 @@ export default function App() {
   const [job, setJob] = useState<GenerationJob | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");\n  const [duration, setDuration] = useState(20);\n  const [format, setFormat] = useState("مستند");\n  const [speakers, setSpeakers] = useState(1);\n  const [voice, setVoice] = useState("fa-default");\n  const [tone, setTone] = useState("هوشمند، روان، جذاب و خودمانی");
+  const [error, setError] = useState("");
+  const [duration, setDuration] = useState(20);\n  const [format, setFormat] = useState("مستند");\n  const [speakers, setSpeakers] = useState(1);\n  const [voice, setVoice] = useState("fa-default");\n  const [tone, setTone] = useState("هوشمند، روان، جذاب و خودمانی");
 
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
