@@ -11,12 +11,34 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
  if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
  const controller = new AbortController(); const timer = window.setTimeout(() => controller.abort(), 20000);
  const headers = new Headers(init.headers); if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+ headers.set("Accept", "application/json");
  const token = getAccessToken(); if (token) headers.set("Authorization", "Bearer " + token);
- try { const response = await fetch(baseUrl + path, { ...init, headers, signal: init.signal ?? controller.signal }); const text = await response.text(); let data: any = null;
- if (text) { try { data = JSON.parse(text); } catch { data = text; } }
- if (!response.ok) { const detail = typeof data === "object" ? data?.detail ?? data?.message : data; throw new ApiError(String(detail || "خطای سرور (" + response.status + ")"), response.status, response.status >= 500 || response.status === 429); }
- return data as T;
- } catch (e) { if (e instanceof ApiError) throw e; if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("زمان پاسخ سرور تمام شد؛ دوباره تلاش کنید", 0, true); throw new ApiError("ارتباط با سرور برقرار نشد؛ اینترنت و آدرس API را بررسی کنید", 0, true); } finally { window.clearTimeout(timer); }
+ try {
+  const response = await fetch(baseUrl + path, { ...init, headers, signal: init.signal ?? controller.signal });
+  const contentType = response.headers.get("content-type") || "";
+  const text = await response.text();
+  let data: any = null;
+  if (text) {
+   if (contentType.includes("application/json") || contentType.includes("+json")) {
+    try { data = JSON.parse(text); } catch { data = null; }
+   } else {
+    // Never expose raw HTML, binary, or garbled upstream responses in the UI.
+    data = null;
+   }
+  }
+  if (!response.ok) {
+   const detail = typeof data === "object" && data ? data?.detail ?? data?.message : null;
+   const validation = Array.isArray(detail) ? detail.map((x: any) => x?.msg).filter(Boolean).join("، ") : detail;
+   const safeMessage = typeof validation === "string" && validation.trim() ? validation : "پاسخ سرور قابل‌خواندن نیست؛ لطفاً چند لحظه بعد دوباره تلاش کنید.";
+   throw new ApiError(String(safeMessage || "خطای سرور (" + response.status + ")"), response.status, response.status >= 500 || response.status === 429);
+  }
+  if (text && data === null) throw new ApiError("پاسخ سرور در قالب JSON معتبر نبود. درخواست ارسال شد، اما نتیجه قابل‌تأیید نیست؛ وضعیت را بررسی کنید و دوباره ثبت‌نام نکنید.", response.status, true);
+  return data as T;
+ } catch (e) {
+  if (e instanceof ApiError) throw e;
+  if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("زمان پاسخ سرور تمام شد؛ دوباره تلاش کنید", 0, true);
+  throw new ApiError("ارتباط با سرور برقرار نشد؛ اینترنت و آدرس API را بررسی کنید", 0, true);
+ } finally { window.clearTimeout(timer); }
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const api = {
