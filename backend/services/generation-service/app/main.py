@@ -142,6 +142,9 @@ async def process(jid):
   req.pop('authorization',None)
   with db() as c: c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",(str(e)[:1000],json.dumps(req,ensure_ascii=False),int(time.time()),jid))
 app=FastAPI(title='Ava Generation Service',version='1.0')
+@app.get('/')
+def root():
+ return {'service':'Ava Generation Service','status':'ok','health':'/health','readiness':'/readiness','api_docs':'/docs','message':'Generation API is running. Use /docs to explore API endpoints.'}
 @app.get('/health')
 def health():
  agent_configured=bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY'))
