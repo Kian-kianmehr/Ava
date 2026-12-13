@@ -91,21 +91,50 @@ async def script_provider(req):
  key=os.getenv('OPENAI_API_KEY')
  if not key:
   return local_persian_script(req)
- words=req['duration_minutes']*115
- prompt='Write a long coherent Persian spoken podcast script around '+str(words)+' words. Topic: '+req['topic']+'. Format: '+req['format']+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. Speakers: '+str(req['speakers'])+'. Source notes: '+str(req.get('sources',[]))+'. Include an engaging opening, detailed educational body, natural transitions and conclusion. Return only spoken script in Persian.'
- if agent_error: prompt+='\\nThe research agent was unavailable; do not claim live research or invent citations. Use careful general knowledge and mark uncertainty.'
- async with httpx.AsyncClient(timeout=240) as c:
-  r=await c.post('https://api.openai.com/v1/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':os.getenv('OPENAI_MODEL','gpt-4o-mini'),'messages':[{'role':'user','content':prompt}],'temperature':0.65})
-  r.raise_for_status(); return r.json()['choices'][0]['message']['content']
+ target_words=req['duration_minutes']*115
+ # Generate sections to avoid output-token truncation on 20-60 minute episodes.
+ section_count=max(4,min(12,round(target_words/650)))
+ sections=[]
+ format_label=req.get('format','مستند')
+ dialogue=req.get('speakers',1)>1 or format_label in ('گفتگو','گفت‌وگو','dialogue')
+ async with httpx.AsyncClient(timeout=240) as client:
+  for index in range(section_count):
+   prompt=('Write section '+str(index+1)+' of '+str(section_count)+' for a Persian podcast, approximately 650-800 spoken words. '
+    +'Topic: '+req['topic']+'. Format: '+format_label+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. '
+    +'Target length about '+str(target_words)+' words / '+str(req['duration_minutes'])+' minutes. Develop a fresh specific angle, examples and substance; avoid filler/repetition. '
+    +'Section '+str(index+1)+' should '+('open with a compelling hook and introduce the topic.' if index==0 else 'continue naturally without restarting or repeating the intro.')
+    +' '+('Make a natural two-host dialogue with clearly labeled «مجری اول:» and «مجری دوم:» turns, meaningful reactions and questions; avoid mechanical alternation.' if dialogue else 'Write one coherent host narration in natural spoken Persian, no speaker labels.')
+    +' Source notes: '+str(req.get('sources',[]))+'. Return only this section in Persian.')
+   if agent_error: prompt+='\\nThe research agent was unavailable; do not claim live research or invent citations. Use careful general knowledge and mark uncertainty.'
+   response=await client.post('https://api.openai.com/v1/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':os.getenv('OPENAI_MODEL','gpt-4o-mini'),'messages':[{'role':'user','content':prompt}],'temperature':0.65,'max_tokens':3500})
+   response.raise_for_status()
+   section=response.json()['choices'][0]['message']['content']
+   if not isinstance(section,str) or len(section.strip())<300: raise RuntimeError('AI provider returned an empty or too-short script section')
+   sections.append(section.strip())
+ script='\\n\\n'.join(sections)
+ if len(script.split())<target_words*0.55: raise RuntimeError('AI script is substantially shorter than requested duration; refusing to label it full length')
+ return script
 async def audio_provider(script,voice_id):
  key=os.getenv('ELEVENLABS_API_KEY'); voice=os.getenv('ELEVENLABS_MALE_VOICE_ID') if voice_id=='fa-male' else os.getenv('ELEVENLABS_VOICE_ID')
  if not key or not voice:
   neural_voice='fa-IR-FaridNeural' if voice_id=='fa-male' else 'fa-IR-DilaraNeural'
-  audio_path=AUDIO_DIR/(str(uuid.uuid4())+'.mp3')
-  communicate=edge_tts.Communicate(script,neural_voice,rate='+0%',volume='+0%',pitch='+0Hz')
-  await communicate.save(str(audio_path))
-  if not audio_path.exists() or audio_path.stat().st_size<2048: raise RuntimeError('Edge Persian neural TTS returned an empty audio file')
-  return audio_path.read_bytes()
+  # Split long scripts because Edge TTS rejects oversized requests.
+  chunks=[]; current=''
+  for paragraph in script.splitlines():
+   if len(current)+len(paragraph)>2800 and current:
+    chunks.append(current); current=paragraph
+   else: current=(current+'\\n'+paragraph).strip()
+  if current: chunks.append(current)
+  output=[]
+  for chunk in chunks:
+   communicate=edge_tts.Communicate(chunk,neural_voice,rate='+0%',volume='+0%',pitch='+0Hz')
+   audio_path=AUDIO_DIR/(str(uuid.uuid4())+'.mp3')
+   await communicate.save(str(audio_path))
+   if not audio_path.exists() or audio_path.stat().st_size<512: raise RuntimeError('Edge Persian neural TTS returned an empty audio chunk')
+   output.append(audio_path.read_bytes())
+  audio=b''.join(output)
+  if len(audio)<2048: raise RuntimeError('Edge Persian neural TTS returned an empty audio file')
+  return audio
  chunks=[]; current=''
  for paragraph in script.splitlines():
   if len(current)+len(paragraph)>3800 and current: chunks.append(current); current=paragraph
