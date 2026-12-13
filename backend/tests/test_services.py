@@ -79,11 +79,11 @@ def test_password_reset_flow():
  assert c.post('/login',json={'email':email,'password':'new-password-123'}).status_code==200
 
 
-def test_mvp_registration_without_smtp(monkeypatch):
+def test_registration_fails_closed_when_email_delivery_is_unavailable(monkeypatch):
  c=TestClient(auth.app);email=f'{uuid.uuid4()}@example.com'
  for key in ('SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD'):monkeypatch.delenv(key,raising=False)
- r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
- assert 'غیرفعال است' in r.json()['message']
- login=c.post('/login',json={'email':email,'password':'password-1234'});assert login.status_code==200
- with auth.db() as conn:verified=conn.execute('SELECT email_verified FROM users WHERE email=?',(email,)).fetchone()[0]
- assert verified==1
+ monkeypatch.setattr(auth,'send_email',lambda *args:False)
+ r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==503
+ assert 'SMTP' in r.json()['detail'] or 'ایمیل' in r.json()['detail']
+ login=c.post('/login',json={'email':email,'password':'password-1234'});assert login.status_code==401
+ with auth.db() as conn:assert conn.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone() is None
