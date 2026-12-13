@@ -1,4 +1,4 @@
-import json,os
+import json,os,logging,uuid
 from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI,HTTPException,Request
@@ -8,6 +8,7 @@ def service_url(name,default):
  v=os.getenv(name,default).rstrip('/');return v if '://' in v else 'http://'+v
 SERVICES={'auth':service_url('AUTH_SERVICE_URL','http://auth-service:8001'),'podcasts':service_url('PODCAST_SERVICE_URL','http://podcast-service:8002'),'voices':service_url('VOICE_SERVICE_URL','http://voices-service:8003'),'sources':service_url('SOURCE_SERVICE_URL','http://sources-service:8004'),'generation':service_url('GENERATION_SERVICE_URL','http://generation-service:8005')}
 client=None
+logger=logging.getLogger('ava.gateway')
 @asynccontextmanager
 async def lifespan(app):
  global client;client=httpx.AsyncClient(timeout=httpx.Timeout(600,connect=5));yield;await client.aclose()
@@ -28,12 +29,20 @@ async def health():
 @app.api_route('/{service}',methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'])
 @app.api_route('/{service}/{path:path}',methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'])
 async def proxy(service:str,request:Request,path:str=''):
+ request_id=request.headers.get('x-request-id') or str(uuid.uuid4())
  base=SERVICES.get(service)
  if not base:raise HTTPException(404,'Unknown service route')
  try:
   headers={k:v for k,v in request.headers.items() if k.lower() not in {'host','content-length','origin','x-forwarded-for'}}
+  headers['x-request-id']=request_id
   if request.client: headers['x-forwarded-for']=request.client.host
   upstream=await client.request(request.method,(base+'/'+path).rstrip('/'),params=request.query_params,content=await request.body(),headers=headers)
- except httpx.RequestError as exc:raise HTTPException(502,detail='Upstream service unavailable: '+service) from exc
+ except httpx.RequestError as exc:
+  logger.error(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'category':'upstream_network_error'},ensure_ascii=False))
+  raise HTTPException(502,detail='Upstream service unavailable: '+service) from exc
+ content_type=upstream.headers.get('content-type','')
+ preview='[auth body omitted]' if service=='auth' else upstream.text[:160].replace('\\n',' ')
+ logger.info(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'status':upstream.status_code,'content_type':content_type,'body_preview':preview},ensure_ascii=False))
  headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
+ headers['x-request-id']=request_id
  return Response(content=upstream.content,status_code=upstream.status_code,headers=headers)
