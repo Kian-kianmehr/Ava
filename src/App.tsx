@@ -45,7 +45,7 @@ export default function App() {
     try {
       const input = {
         topic: cleanTopic,
-        duration_minutes: 10,
+        duration_minutes: 20,
         format: "مستند",
         tone: "هوشمند، روان، جذاب و خودمانی",
         audience: "شنونده کنجکاو",
