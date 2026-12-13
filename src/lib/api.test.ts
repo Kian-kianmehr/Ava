@@ -1,26 +1,7 @@
 /// <reference types="vitest" />
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules();  it("shows a clear HTTP status when the host returns an HTML error page", async () => {
-  vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html><body>Service unavailable</body></html>", { status: 503, headers: { "content-type": "text/html" } })));
-  const { api, ApiError } = await import("./api");
-  const error = await api.register("Test User", "test@example.com", "password123").catch(e => e);
-  expect(error).toBeInstanceOf(ApiError);
-  expect(error.status).toBe(503);
-  expect(error.message).toContain("HTTP 503");
-  expect(error.message).not.toContain("<html>");
- });
- it("shows a short plain-text upstream error without exposing a long response", async () => {
-  vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("Email provider rejected sender", { status: 503, headers: { "content-type": "text/plain" } })));
-  const { api, ApiError } = await import("./api");
-  const error = await api.register("Test User", "test@example.com", "password123").catch(e => e);
-  expect(error).toBeInstanceOf(ApiError);
-  expect(error.message).toBe("Email provider rejected sender");
-  expect(error.status).toBe(503);
- });
-});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 describe("Ava API client", () => {
  it("parses voice catalog JSON from Gateway", async () => {
   vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
@@ -49,5 +30,24 @@ describe("Ava API client", () => {
   const { api, ApiError } = await import("./api");
   const error = await api.voices().catch(e => e);
   expect(error).toBeInstanceOf(ApiError); expect(error.message).toBe("سرویس موقتاً در دسترس نیست"); expect(error.status).toBe(503); expect(error.retryable).toBe(true);
+ });
+ it("shows a clear HTTP status when the host returns an HTML error page", async () => {
+  vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html><body>Service unavailable</body></html>", { status: 503, headers: { "content-type": "text/html" } })));
+  const { api, ApiError } = await import("./api");
+  const error = await api.register("Test User", "test@example.com", "password123").catch(e => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error.status).toBe(503);
+  expect(error.message).toContain("HTTP 503");
+  expect(error.message).not.toContain("<html>");
+ });
+ it("shows a short plain-text upstream error without exposing a long response", async () => {
+  vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("Email provider rejected sender", { status: 503, headers: { "content-type": "text/plain" } })));
+  const { api, ApiError } = await import("./api");
+  const error = await api.register("Test User", "test@example.com", "password123").catch(e => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error.message).toBe("Email provider rejected sender");
+  expect(error.status).toBe(503);
  });
 });
