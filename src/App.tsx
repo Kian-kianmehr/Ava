@@ -18,7 +18,7 @@ export default function App() {
   const [job, setJob] = useState<GenerationJob | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");\n  const [duration, setDuration] = useState(20);\n  const [format, setFormat] = useState("مستند");\n  const [speakers, setSpeakers] = useState(1);\n  const [voice, setVoice] = useState("fa-default");\n  const [tone, setTone] = useState("هوشمند، روان، جذاب و خودمانی");
 
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
@@ -75,7 +75,7 @@ export default function App() {
         <form className="studio-form" onSubmit={create}>
           <label className="studio-label" htmlFor="topic">ایده یا پرامپت تو <span>موضوع، سؤال یا داستانی که می‌خواهی بشنوی</span></label>
           <textarea id="topic" className="studio-topic" value={topic} onChange={e=>setTopic(e.target.value)} placeholder="مثلاً: یک روایت علمی جذاب درباره اینکه سیاه‌چاله‌ها چطور شکل می‌گیرند و چه چیزی درون آن‌هاست..." required minLength={8} maxLength={4000} rows={5}/>
-          <div className="studio-suggestions">{examples.map(s=><button type="button" key={s} onClick={()=>setTopic(s)}>{s}<Sparkles size={12}/></button>)}</div>
+          <div className="studio-suggestions">{examples.map(s=><button type="button" key={s} onClick={()=>setTopic(s)}>{s}<Sparkles size={12}/></button>)}</div>\n          <details className="studio-script studio-settings"><summary>تنظیمات حرفه‌ای پادکست</summary><div className="studio-settings-grid">\n            <label>مدت زمان <select value={duration} onChange={e=>setDuration(Number(e.target.value))}>{[20,30,40,50,60].map(n=><option key={n} value={n}>{n} دقیقه</option>)}</select></label>\n            <label>نوع روایت <select value={format} onChange={e=>setFormat(e.target.value)}><option value="مستند">مستند و روایی</option><option value="گفتگو">گفت‌وگوی دو نفره</option><option value="آموزشی">آموزشی و تحلیلی</option><option value="داستانی">داستانی</option></select></label>\n            <label>تعداد گوینده <select value={speakers} onChange={e=>setSpeakers(Number(e.target.value))}><option value={1}>یک گوینده</option><option value={2}>دو گوینده / گفتگو</option></select></label>\n            <label>پروفایل صدا <select value={voice} onChange={e=>setVoice(e.target.value)}><option value="fa-default">صدای فارسی پیش‌فرض</option><option value="fa-female">صدای زن فارسی (در صورت پشتیبانی سرویس)</option><option value="fa-male">صدای مرد فارسی (در صورت پشتیبانی سرویس)</option></select></label>\n            <label className="studio-settings-wide">لحن <select value={tone} onChange={e=>setTone(e.target.value)}><option>هوشمند، روان، جذاب و خودمانی</option><option>تحلیلی و عمیق</option><option>داستانی و سینمایی</option><option>رسمی و مستند</option><option>صمیمی و پرانرژی</option></select></label>\n          </div><p>گزینه‌های صدا وابسته به پشتیبانی سرویس تولید صوت متصل هستند.</p></details>
           <button className="studio-submit" type="submit" disabled={busy||!topic.trim()}>{busy?<><RefreshCw className="spin" size={18}/> در حال ارسال درخواست...</>:<><WandSparkles size={20}/> ساخت پادکست با Ava Agent <span>↖</span></>}</button>
           <p className="studio-secure-note"><Sparkles size={13}/> فقط موضوع معنادار پذیرفته می‌شود؛ موضوعات مجاز متنوع‌اند، اما محتوای جنسی صریح تولید نمی‌شود.</p>
         </form>
