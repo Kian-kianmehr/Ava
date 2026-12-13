@@ -15,7 +15,10 @@ export default function App() {
   const authRoute = new URLSearchParams(location.search).get("auth");
   const authMode = authRoute || (["login", "register", "forgot", "reset", "verify"].includes(location.pathname.slice(1)) ? location.pathname.slice(1) : "");
   if (["login", "register", "forgot", "reset", "verify"].includes(authMode)) return <AuthPage mode={authMode as "login"|"register"|"forgot"|"reset"|"verify"} />;
+  return <Studio />;
+}
 
+function Studio() {
   const [topic, setTopic] = useState("");
   const [duration, setDuration] = useState(20);
   const [format, setFormat] = useState<Format>("گفت‌وگو");
