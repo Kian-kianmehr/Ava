@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, getAccessToken, setAccessToken, type GenerationJob, type Podcast, type Voice } from "./lib/api";
 import AuthPage from "./AuthPage";
-import { AudioLines, Sparkles, WandSparkles, Headphones, Clock3, LockKeyhole, Globe2, Play, Download, RefreshCw, LogOut, ArrowUpLeft } from "lucide-react";
+import { AudioLines, Sparkles, WandSparkles, Headphones, Clock3, LockKeyhole, Globe2, Download, RefreshCw, LogOut, ArrowUpLeft } from "lucide-react";
 
 type Format = "گفت‌وگو" | "مصاحبه" | "مستند" | "داستان‌گویی" | "آموزشی";
 const formats: Format[] = ["گفت‌وگو", "مصاحبه", "مستند", "داستان‌گویی", "آموزشی"];
@@ -90,7 +90,7 @@ function Studio() {
           <div className="studio-suggestions">{suggestions.map(s=><button type="button" key={s} onClick={()=>setTopic(s)}>{s}<Sparkles size={12}/></button>)}</div>
           <div className="studio-options">
             <label><span>فرمت روایت</span><select value={format} onChange={e=>setFormat(e.target.value as Format)}>{formats.map(f=><option key={f}>{f}</option>)}</select></label>
-            <label><span>مدت تقریبی</span><select value={duration} onChange={e=>setDuration(Number(e.target.value))}>{[5,10,15,20,30,45,60].map(n=><option key={n} value={n}>{n} دقیقه</option>)}</select></label>
+            <label><span>مدت تقریبی</span><select value={duration} onChange={e=>setDuration(Number(e.target.value))}>{[20,25,30,40,50,60].map(n=><option key={n} value={n}>{n} دقیقه</option>)}</select></label>
             <label><span>تعداد راوی</span><select value={speakers} onChange={e=>setSpeakers(Number(e.target.value))}><option value={1}>تک‌راوی</option><option value={2}>دو راوی</option></select></label>
             <label><span>صدای اصلی</span><select value={voice} onChange={e=>setVoice(e.target.value)}>{voices.map(v=><option key={v.id} value={v.id}>{v.name} · {v.description}</option>)}</select></label>
           </div>
