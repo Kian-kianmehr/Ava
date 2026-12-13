@@ -47,6 +47,7 @@ const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const api = {
+ guestSession: () => request<{ access_token: string; expires_in: number; user: { id: string; guest: boolean } }>("/auth/guest", post({})).then(result => { setAccessToken(result.access_token); return result; }),
  register: (full_name: string, email: string, password: string) => request<{ message: string }>("/auth/register", post({ full_name, email, password })),
  verifyEmail: (token: string) => request<{ message: string }>("/auth/verify-email", post({ token })),
  resendVerification: (email: string) => request<{ message: string }>("/auth/resend-verification", post({ email })),
