@@ -15,6 +15,8 @@ const timeoutMs = path.startsWith("/auth/") ? 120000 : 30000;
 const timer = window.setTimeout(() => controller.abort(), timeoutMs);
  const headers = new Headers(init.headers); if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
  headers.set("Accept", "application/json");
+ const requestId = headers.get("X-Request-ID") || (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+ headers.set("X-Request-ID", requestId);
  const token = getAccessToken(); if (token) headers.set("Authorization", "Bearer " + token);
  try {
   const response = await fetch(baseUrl + path, { ...init, headers, signal: init.signal ?? controller.signal });
@@ -37,7 +39,14 @@ const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     : plainText || "سرویس آوا پاسخ خطا داد (HTTP " + response.status + "). چند لحظه بعد دوباره تلاش کنید.";
    throw new ApiError(String(safeMessage), response.status, response.status >= 500 || response.status === 429);
   }
-  if (text && data === null) throw new ApiError("پاسخ سرور در قالب JSON معتبر نبود. درخواست ارسال شد، اما نتیجه قابل‌تأیید نیست؛ وضعیت را بررسی کنید و دوباره ثبت‌نام نکنید.", response.status, true);
+  if (response.status === 204 || !text.trim()) return undefined as T;
+  if (data === null) {
+   const isHtml = /text\/html|<\s*(html|!doctype|body|head)/i.test(contentType + " " + text.slice(0, 120));
+   const preview = path.startsWith("/auth/") ? "[auth response omitted]" : text.replace(/\s+/g, " ").trim().slice(0, 160);
+   const category = isHtml ? "unexpected_html" : "malformed_json";
+   console.warn("[AVA_API_RESPONSE_PARSE]", JSON.stringify({ request_id: requestId, path, method: init.method || "GET", status: response.status, content_type: contentType, category, body_preview: isHtml ? "[HTML omitted]" : preview }));
+   throw new ApiError(`پاسخ HTTP ${response.status} برای ${path} JSON معتبر نبود (${contentType || "Content-Type نامشخص"}). شناسه پیگیری: ${requestId}. درخواست ممکن است ثبت شده باشد؛ پیش از ارسال مجدد وضعیت را بررسی کنید.`, response.status, false, requestId, category);
+  }
   return data as T;
  } catch (e) {
   if (e instanceof ApiError) throw e;
