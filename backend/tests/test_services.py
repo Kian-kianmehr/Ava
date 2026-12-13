@@ -87,3 +87,16 @@ def test_registration_fails_closed_when_email_delivery_is_unavailable(monkeypatc
  assert 'SMTP' in r.json()['detail'] or 'ایمیل' in r.json()['detail']
  login=c.post('/login',json={'email':email,'password':'password-1234'});assert login.status_code==401
  with auth.db() as conn:assert conn.execute('SELECT id FROM users WHERE email=?',(email,)).fetchone() is None
+
+
+def test_generation_readiness_truthfully_reports_demo_fallback(monkeypatch):
+ for key in ('AVA_AGENT_URL','AVA_AGENT_SERVICE_KEY','OPENAI_API_KEY','TAVILY_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','ELEVENLABS_MALE_VOICE_ID'):
+  monkeypatch.delenv(key,raising=False)
+ c=TestClient(generation.app)
+ health=c.get('/health').json()
+ ready=c.get('/readiness').json()
+ assert health['script_provider']=='topic_template_fallback'
+ assert ready['mode']=='demo_fallback'
+ assert ready['basic_generation_available'] is True
+ assert ready['fallback_script_is_template'] is True
+ assert 'OPENAI_API_KEY (AI script generation)' in ready['missing_optional_configuration']

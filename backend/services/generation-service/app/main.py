@@ -147,7 +147,16 @@ def health():
  agent_configured=bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY'))
  openai_configured=bool(os.getenv('OPENAI_API_KEY'))
  elevenlabs_configured=bool(os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')))
- return {'service':'generation-service','status':'ok','script_provider':'ava-agent' if agent_configured else 'openai' if openai_configured else 'topic_template_fallback','agent_configured':agent_configured,'openai_configured':openai_configured,'audio_provider':'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural','provider_connected':agent_configured or openai_configured,'api_keys_required_for_basic_generation':False}
+ research_configured=bool(os.getenv('TAVILY_API_KEY'))
+ return {'service':'generation-service','status':'ok','script_provider':'ava-agent' if agent_configured else 'openai' if openai_configured else 'topic_template_fallback','agent_configured':agent_configured,'openai_configured':openai_configured,'research_configured':research_configured,'audio_provider':'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural','elevenlabs_configured':elevenlabs_configured,'provider_connected':agent_configured or openai_configured,'api_keys_required_for_basic_generation':False}
+@app.get('/readiness')
+def readiness():
+ status=health()
+ required=[]
+ if not status['agent_configured'] and not status['openai_configured']: required.append('OPENAI_API_KEY (AI script generation)')
+ if not status['research_configured']: required.append('TAVILY_API_KEY (live web research)')
+ if not status['elevenlabs_configured']: required.append('ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID (premium audio; Persian Edge TTS fallback is available)')
+ return {'service':'generation-service','mode':'full_ai' if status['agent_configured'] or status['openai_configured'] else 'demo_fallback','basic_generation_available':True,'agent_configured':status['agent_configured'],'openai_configured':status['openai_configured'],'research_configured':status['research_configured'],'elevenlabs_configured':status['elevenlabs_configured'],'fallback_script_is_template':not status['agent_configured'] and not status['openai_configured'],'missing_optional_configuration':required,'notes':['Basic script/audio generation uses a local topic template and Persian Edge TTS when paid AI providers are not configured.','Template output is not research-backed and must not be presented as AI-researched content.','Live AI research requires OpenAI-compatible credentials and Tavily.']}
 @app.post('/jobs',status_code=202)
 def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
  uid=user_id(authorization)
