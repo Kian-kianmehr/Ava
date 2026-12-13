@@ -54,7 +54,7 @@ describe("Ava API client", () => {
 
 it("reports successful non-JSON responses with a correlation ID and avoids retrying ambiguous POSTs", async () => {
   vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>Render proxy error</html>", { status: 200, headers: { "content-type": "text/html" } })));
+  const fetchMock = vi.fn().mockResolvedValue(new Response("<html>Render proxy error</html>", { status: 200, headers: { "content-type": "text/html" } }));\n  vi.stubGlobal("fetch", fetchMock);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const { api, ApiError } = await import("./api");
   const error = await api.register("Test User", "test@example.com", "password123").catch(e => e);
@@ -63,7 +63,7 @@ it("reports successful non-JSON responses with a correlation ID and avoids retry
   expect(error.retryable).toBe(false);
   expect(error.requestId).toBeTruthy();
   expect(error.message).toContain("پیش از ارسال مجدد وضعیت را بررسی کنید");
-  expect((fetch as ReturnType<typeof vi.fn>).mock.calls[0][1]?.headers.get("X-Request-ID")).toBe(error.requestId);
+  expect((fetchMock.mock.calls[0][1]?.headers as Headers).get("X-Request-ID")).toBe(error.requestId);
   expect(warn).toHaveBeenCalledWith("[AVA_API_RESPONSE_PARSE]", expect.stringContaining(error.requestId));
 });
 it("accepts intentionally empty 204 responses", async () => {
