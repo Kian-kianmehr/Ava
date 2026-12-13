@@ -1,5 +1,6 @@
-import base64, hashlib, hmac, json, os, sqlite3, time, uuid, secrets, smtplib, urllib.request, urllib.parse
+import base64, hashlib, hmac, json, os, sqlite3, time, uuid, secrets, smtplib, urllib.request, urllib.parse, urllib.error, logging
 from pathlib import Path
+logger = logging.getLogger("ava.auth.email")
 from email.message import EmailMessage
 from fastapi import FastAPI, HTTPException, Header, Request
 from pydantic import BaseModel, Field, EmailStr
@@ -54,7 +55,16 @@ def send_email(to_email,subject,body):
    request=urllib.request.Request('https://api.resend.com/emails',data=payload,headers={'Authorization':'Bearer '+resend_key,'Content-Type':'application/json'},method='POST')
    with urllib.request.urlopen(request,timeout=20) as response:
     return 200<=response.status<300
-  except Exception:return False
+  except urllib.error.HTTPError as error:
+   # Log provider diagnostics without recording API keys, message bodies, or recipient addresses.
+   try:
+    provider_error=json.loads(error.read().decode('utf-8')).get('name','unknown_provider_error')
+   except Exception: provider_error='unknown_provider_error'
+   logger.error('Resend delivery rejected: http_status=%s provider_error=%s',error.code,provider_error)
+   return False
+  except Exception as error:
+   logger.error('Resend delivery failed: exception_type=%s',type(error).__name__)
+   return False
  host=os.getenv('SMTP_HOST');sender=os.getenv('SMTP_FROM');user=os.getenv('SMTP_USER');password=os.getenv('SMTP_PASSWORD')
  if not all((host,sender,user,password)):return False
  msg=EmailMessage();msg['Subject']=subject;msg['From']=sender;msg['To']=to_email;msg.set_content(body)
@@ -88,7 +98,7 @@ def register(b:Credentials,request:Request):
   with db() as c:
    c.execute('DELETE FROM email_verifications WHERE user_id=?',(uid,))
    c.execute('DELETE FROM users WHERE id=?',(uid,))
-  raise HTTPException(503,'حساب ساخته نشد؛ ارسال ایمیل تأیید در حال حاضر در دسترس نیست. تنظیمات SMTP را بررسی کنید و دوباره تلاش کنید.')
+  raise HTTPException(503,'ثبت‌نام انجام نشد چون سرویس ایمیل تأیید پیام را نپذیرفت. آدرس فرستنده/دامنه و محدودیت گیرنده در Resend یا تنظیمات SMTP را بررسی کنید؛ سپس دوباره تلاش کنید.')
  return {'message':'حساب ساخته شد. لینک تأیید به ایمیل شما ارسال شده است.'}
 @app.post('/verify-email')
 def verify_email(payload:dict):
