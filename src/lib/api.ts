@@ -26,8 +26,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
    const detail = typeof data === "object" && data ? data?.detail ?? data?.message : null;
    const validation = Array.isArray(detail) ? detail.map((x: any) => x?.msg).filter(Boolean).join("، ") : detail;
    // Show short plain-text upstream errors, but never leak HTML pages or stack traces.
-   const plainText = !data && text && !/<\\s*(html|!doctype|body|head)/i.test(text)
-    ? text.replace(/\\s+/g, " ").trim().slice(0, 240)
+   const plainText = !data && text && !/<\s*(html|!doctype|body|head)/i.test(text)
+    ? text.replace(/\s+/g, " ").trim().slice(0, 240)
     : "";
    const safeMessage = typeof validation === "string" && validation.trim()
     ? validation
