@@ -61,7 +61,7 @@ async def script_provider(req):
  agent_error=None
  if agent_url and service_key:
   try:
-   payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 else 'single_host','audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\\n'.join(req.get('sources',[]))}
+   payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 or req.get('format') in ('گفتگو','گفت‌وگو','dialogue') else req.get('format','single_host'),'audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\\n'.join(req.get('sources',[]))}
    headers={'X-Service-Key':service_key}
    async with httpx.AsyncClient(timeout=httpx.Timeout(30,connect=5)) as client:
     response=await client.post(agent_url+'/v1/jobs',json=payload,headers=headers)
