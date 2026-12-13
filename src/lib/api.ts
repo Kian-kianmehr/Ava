@@ -9,7 +9,10 @@ export function setAccessToken(token: string | null) { if (token) localStorage.s
 export function getAccessToken() { return localStorage.getItem(tokenKey); }
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
  if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
- const controller = new AbortController();\n // Render free services can cold-start on the first auth request; do not abort signup/login after 20s.\n const timeoutMs = path.startsWith("/auth/") ? 120000 : 30000;\n const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+ const controller = new AbortController();
+// Render free services can cold-start on the first auth request; do not abort signup/login after 20s.
+const timeoutMs = path.startsWith("/auth/") ? 120000 : 30000;
+const timer = window.setTimeout(() => controller.abort(), timeoutMs);
  const headers = new Headers(init.headers); if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
  headers.set("Accept", "application/json");
  const token = getAccessToken(); if (token) headers.set("Authorization", "Bearer " + token);
