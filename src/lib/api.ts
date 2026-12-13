@@ -19,18 +19,20 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const text = await response.text();
   let data: any = null;
   if (text) {
-   if (contentType.includes("application/json") || contentType.includes("+json")) {
-    try { data = JSON.parse(text); } catch { data = null; }
-   } else {
-    // Never expose raw HTML, binary, or garbled upstream responses in the UI.
-    data = null;
-   }
+   // Parse JSON even when a proxy or hosting platform sends the wrong content-type.
+   try { data = JSON.parse(text); } catch { data = null; }
   }
   if (!response.ok) {
    const detail = typeof data === "object" && data ? data?.detail ?? data?.message : null;
    const validation = Array.isArray(detail) ? detail.map((x: any) => x?.msg).filter(Boolean).join("، ") : detail;
-   const safeMessage = typeof validation === "string" && validation.trim() ? validation : "پاسخ سرور قابل‌خواندن نیست؛ لطفاً چند لحظه بعد دوباره تلاش کنید.";
-   throw new ApiError(String(safeMessage || "خطای سرور (" + response.status + ")"), response.status, response.status >= 500 || response.status === 429);
+   // Show short plain-text upstream errors, but never leak HTML pages or stack traces.
+   const plainText = !data && text && !/<\\s*(html|!doctype|body|head)/i.test(text)
+    ? text.replace(/\\s+/g, " ").trim().slice(0, 240)
+    : "";
+   const safeMessage = typeof validation === "string" && validation.trim()
+    ? validation
+    : plainText || "سرویس آوا پاسخ خطا داد (HTTP " + response.status + "). چند لحظه بعد دوباره تلاش کنید.";
+   throw new ApiError(String(safeMessage), response.status, response.status >= 500 || response.status === 429);
   }
   if (text && data === null) throw new ApiError("پاسخ سرور در قالب JSON معتبر نبود. درخواست ارسال شد، اما نتیجه قابل‌تأیید نیست؛ وضعیت را بررسی کنید و دوباره ثبت‌نام نکنید.", response.status, true);
   return data as T;
