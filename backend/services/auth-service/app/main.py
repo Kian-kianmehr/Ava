@@ -46,6 +46,15 @@ def validate_production_secret():
 @app.get('/health')
 def health():return {'service':'auth-service','status':'ok'}
 def send_email(to_email,subject,body):
+ # Resend API is the simplest hosted option; SMTP remains supported as fallback.
+ resend_key=os.getenv('RESEND_API_KEY');sender=os.getenv('EMAIL_FROM') or os.getenv('SMTP_FROM')
+ if resend_key and sender:
+  try:
+   payload=json.dumps({'from':sender,'to':[to_email],'subject':subject,'text':body}).encode()
+   request=urllib.request.Request('https://api.resend.com/emails',data=payload,headers={'Authorization':'Bearer '+resend_key,'Content-Type':'application/json'},method='POST')
+   with urllib.request.urlopen(request,timeout=20) as response:
+    return 200<=response.status<300
+  except Exception:return False
  host=os.getenv('SMTP_HOST');sender=os.getenv('SMTP_FROM');user=os.getenv('SMTP_USER');password=os.getenv('SMTP_PASSWORD')
  if not all((host,sender,user,password)):return False
  msg=EmailMessage();msg['Subject']=subject;msg['From']=sender;msg['To']=to_email;msg.set_content(body)
@@ -54,6 +63,11 @@ def send_email(to_email,subject,body):
    server.starttls();server.login(user,password);server.send_message(msg)
   return True
  except Exception:return False
+@app.get('/readiness')
+def readiness():
+ resend=bool(os.getenv('RESEND_API_KEY') and os.getenv('EMAIL_FROM'))
+ smtp=bool(os.getenv('SMTP_HOST') and os.getenv('SMTP_FROM') and os.getenv('SMTP_USER') and os.getenv('SMTP_PASSWORD'))
+ return {'service':'auth-service','status':'ok','registration_email_ready':resend or smtp,'email_provider':'resend' if resend else 'smtp' if smtp else None,'required_if_using_resend':['RESEND_API_KEY','EMAIL_FROM'],'required_if_using_smtp':['SMTP_HOST','SMTP_FROM','SMTP_USER','SMTP_PASSWORD'],'frontend_url':FRONTEND_URL}
 def create_verification(uid,email):
  raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
  with db() as c:c.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+86400))
