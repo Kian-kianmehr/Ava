@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, getAccessToken } from "./lib/api";
 import { ArrowLeft, Eye, EyeOff, Headphones, Sparkles, CheckCircle2, Mail } from "lucide-react";
 
 type Mode = "login" | "register" | "forgot" | "reset" | "verify";
@@ -11,7 +11,7 @@ export default function AuthPage({ mode }: { mode: Mode }) {
   const strength=useMemo(()=>[password.length>=8,password.length>=12,/[A-Z]/.test(password)&&/[a-z]/.test(password),/\d/.test(password),/[^A-Za-z0-9]/.test(password)].filter(Boolean).length,[password]);
 
   useEffect(()=>{if(mode!=="verify")return;const token=new URLSearchParams(location.search).get("token")||"";if(!token){setError("لینک تأیید ناقص است. از صفحه ثبت‌نام درخواست ارسال دوباره ایمیل بده.");setVerifyDone(true);return;}let cancelled=false;setBusy(true);api.verifyEmail(token).then(r=>{if(!cancelled){setMessage(r.message||"ایمیل با موفقیت تأیید شد.");setVerified(true);}}).catch(e=>{if(!cancelled)setError(errorText(e));}).finally(()=>{if(!cancelled){setBusy(false);setVerifyDone(true);}});return()=>{cancelled=true;};},[mode]);
-  useEffect(()=>{if(mode==="login")api.me().then(()=>location.replace("/?page=library")).catch(()=>{});},[mode]);
+  useEffect(()=>{if(mode==="login"&&getAccessToken())api.me().then(()=>location.replace("/?page=library")).catch(()=>{});},[mode]);
 
   const submit=async(e:FormEvent)=>{e.preventDefault();setError("");setMessage("");if((mode==="register"||mode==="reset")&&password!==confirm){setError("رمز عبور و تکرار آن یکسان نیستند.");return;}if(mode==="register"&&strength<2){setError("برای امنیت بیشتر رمز عبور طولانی‌تر و ترکیبی انتخاب کن.");return;}setBusy(true);try{
     if(mode==="forgot"){await api.requestPasswordReset(email.trim());setMessage("اگر این ایمیل در آوا ثبت شده باشد، لینک بازیابی برای آن ارسال می‌شود.");}
