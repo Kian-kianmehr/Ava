@@ -4,7 +4,7 @@ export type Voice = { id: string; name: string; gender: string; description: str
 export type PodcastInput = { topic: string; duration_minutes: number; format: string; tone: string; audience: string; speakers: number; voice_id: string; visibility?: 'private' | 'public'; sources?: string[] };
 export type Podcast = { id: string; title: string; topic: string; duration_minutes: number; status: string; created_at: string; audio_url?: string; script?: string; voice_id?: string; visibility?: 'private' | 'public' };
 export type GenerationJob = { id: string; status: "queued" | "processing" | "completed" | "failed" | "cancelled"; progress: number; message: string; podcast_id?: string; error?: string; script?: string; audio_url?: string };
-export class ApiError extends Error { constructor(message: string, public status: number, public retryable: boolean) { super(message); } }
+export class ApiError extends Error { constructor(message: string, public status: number, public retryable: boolean, public requestId?: string, public category?: string) { super(message); } }
 export function setAccessToken(token: string | null) { if (token) localStorage.setItem(tokenKey, token); else localStorage.removeItem(tokenKey); }
 export function getAccessToken() { return localStorage.getItem(tokenKey); }
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
