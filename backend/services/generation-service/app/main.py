@@ -1,4 +1,4 @@
-import asyncio, base64, hashlib, hmac, json, os, sqlite3, time, uuid
+import asyncio, base64, hashlib, hmac, json, os, re, sqlite3, time, uuid
 from pathlib import Path
 import httpx
 import edge_tts
@@ -116,42 +116,59 @@ async def script_provider(req,jid=None):
  script='\\n\\n'.join(sections)
  if len(script.split())<target_words*0.55: raise RuntimeError('AI script is substantially shorter than requested duration; refusing to label it full length')
  return script
+def audio_segments(script,mixed=False):
+ segments=[]; current_speaker=1; current=''
+ for line in script.splitlines():
+  speaker=current_speaker
+  text=line.strip()
+  if mixed:
+   match=re.match(r'^(?:مجری|گوینده|Speaker)\\s*(اول|دوم|1|2)\\s*[:：-]\\s*(.*)$',text,re.I)
+   if match:
+    speaker=2 if match.group(1) in ('دوم','2') else 1
+    text=match.group(2).strip()
+  if not text:
+   if current: segments.append((current,current_speaker)); current=''
+   continue
+  if current and (speaker!=current_speaker or len(current)+len(text)>2600):
+   segments.append((current,current_speaker)); current=''
+  current_speaker=speaker
+  current=(current+'\\n'+text).strip()
+ if current: segments.append((current,current_speaker))
+ return segments or [(script,1)]
 async def audio_provider(script,voice_id,jid=None):
- key=os.getenv('ELEVENLABS_API_KEY'); voice=os.getenv('ELEVENLABS_MALE_VOICE_ID') if voice_id=='fa-male' else os.getenv('ELEVENLABS_VOICE_ID')
- if not key or not voice:
-  neural_voice='fa-IR-FaridNeural' if voice_id=='fa-male' else 'fa-IR-DilaraNeural'
-  # Split long scripts because Edge TTS rejects oversized requests.
-  chunks=[]; current=''
-  for paragraph in script.splitlines():
-   if len(current)+len(paragraph)>2800 and current:
-    chunks.append(current); current=paragraph
-   else: current=(current+'\\n'+paragraph).strip()
-  if current: chunks.append(current)
-  output=[]
-  for index,chunk in enumerate(chunks):
-   if jid:
-    with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(50+int(45*(index+1)/len(chunks)),'در حال تولید صوت، بخش '+str(index+1)+' از '+str(len(chunks)),int(time.time()),jid))
-   communicate=edge_tts.Communicate(chunk,neural_voice,rate='+0%',volume='+0%',pitch='+0Hz')
-   audio_path=AUDIO_DIR/(str(uuid.uuid4())+'.mp3')
-   await communicate.save(str(audio_path))
-   if not audio_path.exists() or audio_path.stat().st_size<512: raise RuntimeError('Edge Persian neural TTS returned an empty audio chunk')
-   output.append(audio_path.read_bytes())
-  audio=b''.join(output)
-  if len(audio)<2048: raise RuntimeError('Edge Persian neural TTS returned an empty audio file')
-  return audio
- chunks=[]; current=''
- for paragraph in script.splitlines():
-  if len(current)+len(paragraph)>3800 and current: chunks.append(current); current=paragraph
-  else: current=(current+' '+paragraph).strip()
- if current: chunks.append(current)
+ key=os.getenv('ELEVENLABS_API_KEY')
+ mixed=voice_id=='fa-mixed'
+ female_voice=os.getenv('ELEVENLABS_VOICE_ID')
+ male_voice=os.getenv('ELEVENLABS_MALE_VOICE_ID')
+ use_eleven=bool(key and (male_voice and female_voice if mixed else male_voice if voice_id=='fa-male' else female_voice))
+ segments=audio_segments(script,mixed)
  output=[]
- async with httpx.AsyncClient(timeout=600) as c:
-  for index,chunk in enumerate(chunks):
-   if jid:
-    with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(50+int(45*(index+1)/len(chunks)),'در حال تولید صوت، بخش '+str(index+1)+' از '+str(len(chunks)),int(time.time()),jid))
-   r=await c.post('https://api.elevenlabs.io/v1/text-to-speech/'+voice,headers={'xi-api-key':key,'Accept':'audio/mpeg','Content-Type':'application/json'},json={'text':chunk,'model_id':os.getenv('ELEVENLABS_MODEL','eleven_multilingual_v2'),'voice_settings':{'stability':0.45,'similarity_boost':0.75}})
-   r.raise_for_status(); output.append(r.content)
- return b''.join(output)
+ if use_eleven:
+  async with httpx.AsyncClient(timeout=600) as client:
+   for index,(chunk,speaker) in enumerate(segments):
+    voice=(male_voice if speaker==2 else female_voice) if mixed else (male_voice if voice_id=='fa-male' else female_voice)
+    if jid:
+     with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(50+int(45*(index+1)/len(segments)),'در حال تولید صوت، بخش '+str(index+1)+' از '+str(len(segments)),int(time.time()),jid))
+    response=await client.post('https://api.elevenlabs.io/v1/text-to-speech/'+voice,headers={'xi-api-key':key,'Accept':'audio/mpeg','Content-Type':'application/json'},json={'text':chunk,'model_id':os.getenv('ELEVENLABS_MODEL','eleven_multilingual_v2'),'voice_settings':{'stability':0.45,'similarity_boost':0.75}})
+    response.raise_for_status()
+    if not response.content: raise RuntimeError('ElevenLabs returned an empty audio segment')
+    output.append(response.content)
+  audio=b''.join(output)
+  if len(audio)<2048: raise RuntimeError('ElevenLabs returned an empty audio file')
+  return audio
+ # Microsoft Edge Persian neural TTS fallback, with real speaker changes for dialogue.
+ for index,(chunk,speaker) in enumerate(segments):
+  neural_voice='fa-IR-FaridNeural' if (voice_id=='fa-male' or mixed and speaker==2) else 'fa-IR-DilaraNeural'
+  if jid:
+   with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(50+int(45*(index+1)/len(segments)),'در حال تولید صوت، بخش '+str(index+1)+' از '+str(len(segments)),int(time.time()),jid))
+  communicate=edge_tts.Communicate(chunk,neural_voice,rate='+0%',volume='+0%',pitch='+0Hz')
+  audio_path=AUDIO_DIR/(str(uuid.uuid4())+'.mp3')
+  await communicate.save(str(audio_path))
+  if not audio_path.exists() or audio_path.stat().st_size<512: raise RuntimeError('Edge Persian neural TTS returned an empty audio segment')
+  output.append(audio_path.read_bytes())
+ audio=b''.join(output)
+ if len(audio)<2048: raise RuntimeError('Persian neural TTS returned an empty audio file')
+ return audio
 def cancelled(jid):
  with db() as c: r=c.execute('SELECT status FROM jobs WHERE id=?',(jid,)).fetchone()
  return bool(r and r['status']=='cancelled')
