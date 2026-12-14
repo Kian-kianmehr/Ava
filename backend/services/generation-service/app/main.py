@@ -412,12 +412,30 @@ async def process_job(jid: str) -> None:
         pair = await script_provider(req, jid)
         display_script = pair["display_script"]
         tts_script = pair["tts_script"]
+        if validate_script_pair is not None:
+            # Enforce paired transcript integrity and the presence of real Persian marks.
+            # The low floor accepts the lightweight offline fallback without pretending it
+            # has the quality of a contextual diacritizer.
+            pair_validation = validate_script_pair(
+                display_script, tts_script, min_coverage=0.01
+            )
+        else:
+            pair_validation = {"diacritic_coverage": diacritic_coverage(tts_script)}
+            if not display_script.strip() or not tts_script.strip():
+                raise RuntimeError("Generated script pair is empty")
         with db() as conn:
             conn.execute(
                 "UPDATE jobs SET progress=?,message=?,script=?,display_script=?,tts_script=?,updated_at=? WHERE id=?",
                 (45, "متن آماده شد؛ شروع تولید صوت", display_script, display_script, tts_script, int(time.time()), jid),
             )
         audio = await audio_provider(tts_script, req, jid)
+        has_id3 = audio.startswith(b"ID3")
+        has_mpeg_frame = any(
+            audio[index] == 0xFF and (audio[index + 1] & 0xE0) == 0xE0
+            for index in range(min(len(audio) - 1, 4096))
+        )
+        if len(audio) < 2048 or not (has_id3 or has_mpeg_frame):
+            raise RuntimeError("TTS output is not a valid-looking MP3 stream")
         path = AUDIO_DIR / (jid + ".mp3")
         path.write_bytes(audio)
         with db() as conn:
