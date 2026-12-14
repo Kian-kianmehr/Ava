@@ -32,9 +32,22 @@
 .player-download:hover{border-color:#00e5ff;background:#00e5ff1f}
 
 .podcast-script{margin-top:18px}
-.podcast-player-actions{margin-top:18px;display:flex;justify-content:flex-start}
-.studio-submit.secondary{background:transparent;border:1px solid #2a4359;color:#c5d9e8;box-shadow:none}
-.studio-submit.secondary:hover{border-color:#00e5ff66;color:#fff}
+.podcast-player-actions{margin-top:18px;display:flex;justify-content:stretch}
+.podcast-player-actions .studio-submit.secondary{
+  width:100%;
+  background:linear-gradient(120deg,#0c2a3d,#0a2233);
+  border:1px solid #00e5ff55;
+  color:#bff7ff;
+  box-shadow:0 0 18px #00e5ff12;
+  font-weight:700;
+}
+.podcast-player-actions .studio-submit.secondary:hover{
+  border-color:#00e5ff;
+  background:linear-gradient(120deg,#10374f,#0c2b40);
+  color:#fff;
+  box-shadow:0 8px 28px #00e5ff22;
+  filter:none;
+}
 
 @media(max-width:620px){
   .podcast-player-cover{flex-direction:column;align-items:flex-start}
