@@ -191,7 +191,7 @@ async def script_provider(req, jid=None):
             section = json.loads(raw)
             display = section['display_script']
             tts = section['tts_script']
-            validate_script_pair(display, tts, min_coverage=0.30)
+            validate_script_pair(display, tts, min_coverage=0.55)
         except Exception as exc:
             raise RuntimeError(f'LLM returned an invalid diacritized Persian section {index + 1}: {exc}') from exc
         display_sections.append(normalize_display_script(display))
@@ -201,7 +201,7 @@ async def script_provider(req, jid=None):
                 conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',
                     (5 + int(35 * (index + 1) / section_count), f'در حال نگارش و اعراب‌گذاری بخش {index + 1} از {section_count}', int(time.time()), jid))
     result = {'display_script': '\n\n'.join(display_sections), 'tts_script': '\n\n'.join(tts_sections)}
-    validate_script_pair(result['display_script'], result['tts_script'], min_coverage=0.30)
+    validate_script_pair(result['display_script'], result['tts_script'], min_coverage=0.55)
     return result
 
 def audio_segments(script, dialogue=False):
@@ -317,7 +317,7 @@ async def process(jid):
             raise RuntimeError('Paired display_script and tts_script are required')
         display_script = normalize_display_script(scripts['display_script'])
         tts_script = normalize_tts_script(scripts['tts_script'])
-        validate_script_pair(display_script, tts_script, min_coverage=0.30)
+        validate_script_pair(display_script, tts_script, min_coverage=0.55)
         target_min = int(req.get('duration_minutes') or 20)
         est = estimate_duration_minutes(tts_script)
         if est < target_min * 0.75:
@@ -395,6 +395,7 @@ def health():
         'duration_minutes': {'min': 20, 'max': 60},
         'duration_targeting_wpm': 130,
         'tts_requires_contextual_diacritics': True,
+        'minimum_diacritic_coverage': 0.55,
         'settings_respected': ['duration', 'format', 'speakers', 'voice_id', 'tone'],
         'persian_normalization': True,
         'native_diacritics': True,
