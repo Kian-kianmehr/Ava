@@ -81,7 +81,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       throw new ApiError(`HTTP ${response.status}`, response.status, response.status >= 500, requestId);
     }
 
-    if (!jsonParsed && response.status !== 204) {
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    if (!jsonParsed) {
       if (looksLikeHtml(text || "")) {
         console.warn("[AVA_API_RESPONSE_PARSE]", `unexpected HTML response requestId=${requestId}`);
         throw new ApiError("پاسخ نامعتبر از سرور دریافت شد؛ پیش از ارسال مجدد وضعیت را بررسی کنید", response.status, false, requestId, "unexpected_html");
