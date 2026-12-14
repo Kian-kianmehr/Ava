@@ -133,6 +133,8 @@ services:
         value: https://ava-auth-service-4vux.onrender.com
       - key: AVA_AGENT_URL
         fromService: { name: ava-agent, type: web, property: hostport }
+      - key: AVA_AGENT_SERVICE_KEY
+        sync: false
       - key: AUDIO_STORAGE_DIR
         value: /data/audio
       - key: TTS_PREFER_GTTS
