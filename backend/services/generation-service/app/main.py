@@ -334,7 +334,7 @@ async def process(jid):
             async with httpx.AsyncClient(timeout=30) as c:
                 r = await c.patch(
                     os.getenv('PODCAST_SERVICE_URL').rstrip('/') + '/projects/' + req['podcast_id'],
-                    json={'status': 'completed', 'script': display_script, 'audio_url': '/generation/jobs/' + jid + '/audio'},
+                    json={'status': 'completed', 'script': display_script, 'tts_script': tts_script, 'audio_url': '/generation/jobs/' + jid + '/audio'},
                     headers={'Authorization': req.get('authorization', '')}
                 )
                 r.raise_for_status()
