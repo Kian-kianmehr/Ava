@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 EXPOSE 8005
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8005"]
-# rebuild-stamp: tts-robust-2026-12-14b
+# rebuild-stamp: edge-voice-compat-2026-12-14c
