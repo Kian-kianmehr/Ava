@@ -59,7 +59,7 @@ export default function App() {
   const [audioUrl, setAudioUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [duration, setDuration] = useState(10);
+  const [duration, setDuration] = useState(20);
   const [format, setFormat] = useState("مستند");
   const [speakers, setSpeakers] = useState(1);
   const [voice, setVoice] = useState("fa-default");
@@ -71,7 +71,6 @@ export default function App() {
   const [audioDuration, setAudioDuration] = useState(0);
   const [speed, setSpeed] = useState(1);
 
-  // Keep speakers / format / voice consistent so backend receives coherent settings
   const onFormatChange = (value: string) => {
     setFormat(value);
     if (value === "گفتگو") {
@@ -276,7 +275,7 @@ export default function App() {
               <div className="studio-settings-grid">
                 <label>مدت زمان
                   <select value={duration} onChange={e => setDuration(Number(e.target.value))}>
-                    {[5, 10, 15, 20, 30, 40, 50, 60].map(n => <option key={n} value={n}>{n} دقیقه</option>)}
+                    {[20, 30, 40, 50, 60].map(n => <option key={n} value={n}>{n} دقیقه</option>)}
                   </select>
                 </label>
                 <label>نوع روایت
@@ -314,6 +313,7 @@ export default function App() {
               <p className="studio-settings-hint">
                 این تنظیمات مستقیماً روی متن و صدا اثر می‌گذارند:
                 {" "}{formatLabel[format] || format} · {speakers === 2 || format === "گفتگو" || voice === "fa-mixed" ? "دو گوینده" : "یک گوینده"} · {voiceLabel[voice] || voice} · {duration} دقیقه
+                {" "}(حداقل ۲۰، حداکثر ۶۰ دقیقه)
               </p>
             </details>
 
@@ -484,7 +484,7 @@ export default function App() {
             <Sparkles size={18} />
             <div>
               <b>تنظیمات واقعی</b>
-              <p>مدت، نوع روایت، تعداد گوینده، پروفایل صدا و لحن مستقیماً روی متن و صوت اثر می‌گذارند.</p>
+              <p>مدت ۲۰ تا ۶۰ دقیقه، نوع روایت، تعداد گوینده، پروفایل صدا و لحن مستقیماً روی متن و صوت اثر می‌گذارند.</p>
             </div>
           </div>
           <div className="studio-side-stats">
