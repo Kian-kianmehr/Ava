@@ -67,11 +67,17 @@ export default function App() {
         speakers,
         voice_id: voice,
         visibility: "private" as const,
-        sources: []
+        sources: [] as string[]
       };
       await api.guestSession();
-      const project = await api.createPodcast(input);
-      setJob(await api.createJob(input, project.id));
+      let podcastId: string | undefined;
+      try {
+        const project = await api.createPodcast(input);
+        podcastId = project.id;
+      } catch (projectError) {
+        console.warn("[ava] podcast project create skipped", projectError);
+      }
+      setJob(await api.createJob(input, podcastId));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "در شروع تولید پادکست خطایی رخ داد.");
     } finally { setBusy(false); }
