@@ -9,7 +9,7 @@ _LOCAL_SCRIPT_SPEC = importlib.util.spec_from_file_location('ava_local_script', 
 _LOCAL_SCRIPT = importlib.util.module_from_spec(_LOCAL_SCRIPT_SPEC)
 _LOCAL_SCRIPT_SPEC.loader.exec_module(_LOCAL_SCRIPT)
 local_persian_script = _LOCAL_SCRIPT.local_persian_script
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 DB=os.getenv('GENERATION_DB_PATH','/tmp/ava-jobs.sqlite3')
@@ -193,7 +193,42 @@ async def process(jid):
  except Exception as e:
   req.pop('authorization',None)
   with db() as c: c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",(str(e)[:1000],json.dumps(req,ensure_ascii=False),int(time.time()),jid))
-app=FastAPI(title='Ava Generation Service',version='1.0')
+app=FastAPI(title='Ava Generation Service',version='1.1')
+_worker_task=None
+
+async def durable_job_worker():
+ # Jobs are stored in SQLite before being accepted by the API. Polling the DB
+ # means a process restart can resume queued jobs instead of losing in-memory tasks.
+ while True:
+  jid=None
+  with db() as conn:
+   row=conn.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1").fetchone()
+   if row:
+    jid=row['id']
+    claimed=conn.execute("UPDATE jobs SET status='processing',progress=1,message='در حال آماده‌سازی صف تولید',updated_at=? WHERE id=? AND status='queued'",(int(time.time()),jid))
+    if not claimed.rowcount: jid=None
+  if jid:
+   await process(jid)
+  else:
+   await asyncio.sleep(2)
+
+@app.on_event('startup')
+async def start_durable_worker():
+ global _worker_task
+ # A processing row means the prior process stopped mid-job. Requeue it for retry.
+ with db() as conn:
+  conn.execute("UPDATE jobs SET status='queued',progress=0,message='پس از راه‌اندازی مجدد، تولید از صف ادامه پیدا می‌کند',updated_at=? WHERE status='processing'",(int(time.time()),))
+ _worker_task=asyncio.create_task(durable_job_worker())
+
+@app.on_event('shutdown')
+async def stop_durable_worker():
+ global _worker_task
+ if _worker_task:
+  _worker_task.cancel()
+  try: await _worker_task
+  except asyncio.CancelledError: pass
+  _worker_task=None
+
 @app.get('/')
 def root():
  return {'service':'Ava Generation Service','status':'ok','health':'/health','readiness':'/readiness','api_docs':'/docs','message':'Generation API is running. Use /docs to explore API endpoints.'}
@@ -213,12 +248,12 @@ def readiness():
  if not status['elevenlabs_configured']: required.append('ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID (premium audio; Persian Edge TTS fallback is available)')
  return {'service':'generation-service','mode':'full_ai' if status['agent_configured'] or status['openai_configured'] else 'demo_fallback','basic_generation_available':True,'agent_configured':status['agent_configured'],'openai_configured':status['openai_configured'],'research_configured':status['research_configured'],'elevenlabs_configured':status['elevenlabs_configured'],'fallback_script_is_template':not status['agent_configured'] and not status['openai_configured'],'missing_optional_configuration':required,'notes':['Basic script/audio generation uses a local topic template and Persian Edge TTS when paid AI providers are not configured.','Template output is not research-backed and must not be presented as AI-researched content.','Live AI research requires OpenAI-compatible credentials and Tavily.']}
 @app.post('/jobs',status_code=202)
-def create_job(req:JobRequest,background:BackgroundTasks,authorization:str=Header(default='')):
+def create_job(req:JobRequest,authorization:str=Header(default='')):
  uid=user_id(authorization)
  jid=str(uuid.uuid4()); now=int(time.time()); payload={**req.model_dump(),'authorization':authorization,'user_id':uid}
  with db() as c: c.execute('INSERT INTO jobs(id,status,progress,message,request,podcast_id,script,audio_file,error,created_at,updated_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(jid,'queued',0,'در صف تولید',json.dumps(payload,ensure_ascii=False),req.podcast_id,None,None,None,now,now,uid))
- background.add_task(process,jid)
- return {'id':jid,'status':'queued','progress':0,'message':'درخواست ثبت شد و وارد صف تولید شد'}
+ # The background worker reads this durable row; no in-memory-only task is required.
+ return {'id':jid,'status':'queued','progress':0,'message':'درخواست ثبت شد و وارد صف پایدار تولید شد'}
 @app.get('/jobs/{jid}')
 def get_job(jid:str,authorization:str=Header(default='')):
  uid=user_id(authorization)
