@@ -1,4 +1,4 @@
-"""AVA Generation Service — full AI path + free local fallback (v1.9.1).
+"""AVA Generation Service — full AI path + free local fallback (v1.9.2).
 Keeps OpenAI / Ava-Agent / ElevenLabs when configured.
 Free path: local_persian_script + basic tashkeel + Edge TTS (or gTTS).
 """
@@ -52,7 +52,12 @@ normalize_format = _SET.normalize_format
 edge_voice_for = _SET.edge_voice_for
 format_style_instruction = _SET.format_style_instruction
 
-from tts_helpers import synthesize_edge_with_retry
+_TTS_SPEC = importlib.util.spec_from_file_location(
+    "ava_tts_helpers", Path(__file__).with_name("tts_helpers.py")
+)
+_TTS = importlib.util.module_from_spec(_TTS_SPEC)
+_TTS_SPEC.loader.exec_module(_TTS)
+synthesize_edge_with_retry = _TTS.synthesize_edge_with_retry
 
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import FileResponse
@@ -62,7 +67,7 @@ DB = os.getenv("GENERATION_DB_PATH", "/tmp/ava-jobs.sqlite3")
 SECRET = os.getenv("JWT_SECRET", "")
 AUDIO_DIR = Path(os.getenv("AUDIO_STORAGE_DIR", "/tmp/ava-audio"))
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-VERSION = "1.9.1"
+VERSION = "1.9.2"
 MIN_DIACRITIC_COVERAGE = float(os.getenv("MIN_DIACRITIC_COVERAGE", "0.55"))
 
 
