@@ -17,6 +17,7 @@ _NORM = importlib.util.module_from_spec(_NORM_SPEC)
 _NORM_SPEC.loader.exec_module(_NORM)
 normalize_persian = _NORM.normalize_persian
 prepare_for_tts = _NORM.prepare_for_tts
+estimate_duration_minutes = getattr(_NORM, 'estimate_duration_minutes', lambda s, wpm=130: len((s or '').split()) / wpm)
 
 _SET_SPEC = importlib.util.spec_from_file_location('ava_settings_logic', Path(__file__).with_name('settings_logic.py'))
 _SET = importlib.util.module_from_spec(_SET_SPEC)
@@ -146,8 +147,8 @@ async def script_provider(req, jid=None):
                 conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?', (20, 'استفاده از قالب ساختاریافته محلی', int(time.time()), jid))
         return local_persian_script(req)
 
-    target_words = req['duration_minutes'] * 100
-    section_count = max(6, min(12, round(target_words / 550)))
+    target_words = req['duration_minutes'] * 130
+    section_count = max(6, min(14, round(target_words / 550)))
     sections = []
     style = format_style_instruction(format_label)
 
@@ -168,8 +169,8 @@ async def script_provider(req, jid=None):
                     f'- Write ONLY this section in natural spoken Persian.\n'
                     f'- Do NOT repeat previous ideas or pad with filler.\n'
                     f'- Each section must add a NEW angle or example.\n'
-                    f'- Aim for roughly 450-650 spoken words.\n'
-                    f'- Prefer a shorter genuine section over repetition.\n'
+                    f'- Aim for roughly 500-700 spoken words.\n'
+                    f'- Do not stop early; this section must carry real spoken length.\n'
                 )
                 if index == 0:
                     prompt += '- Open with a strong hook and introduce the topic.\n'
@@ -245,7 +246,7 @@ def audio_segments(script, dialogue=False):
 
     normalized = []
     for text, sp in (segments or [(script, 1)]):
-        for chunk in prepare_for_tts(text, max_chunk_chars=1200):
+        for chunk in prepare_for_tts(text, max_chunk_chars=900):
             normalized.append((chunk, sp))
     return normalized
 
@@ -328,9 +329,22 @@ async def process(jid):
     try:
         script = await script_provider(req, jid)
         script = normalize_persian(script)
+        target_min = int(req.get('duration_minutes') or 20)
+        est = estimate_duration_minutes(script)
+        if est < target_min * 0.75:
+            if jid:
+                with db() as c:
+                    c.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',
+                              (42, f'text short ~{est:.0f}m expanding to ~{target_min}m', int(time.time()), jid))
+            local = local_persian_script(req)
+            if len(local.split()) > len(script.split()):
+                script = normalize_persian(local)
+            else:
+                script = normalize_persian(script + '\n\n' + local)
+            est = estimate_duration_minutes(script)
         with db() as c:
             c.execute('UPDATE jobs SET progress=50,message=?,script=?,updated_at=? WHERE id=?',
-                      ('متن آماده شد؛ در حال آماده‌سازی تلفظ فارسی و تولید صوت', script, int(time.time()), jid))
+                      (f'script ready ~{est:.0f}m; synthesizing audio', script, int(time.time()), jid))
         if cancelled(jid):
             return
         audio = await audio_provider(script, req, jid)
@@ -359,7 +373,7 @@ async def process(jid):
             c.execute("UPDATE jobs SET status='failed',progress=0,message=?,error=?,request=?,updated_at=? WHERE id=?",
                       (umsg, err, json.dumps(req, ensure_ascii=False), int(time.time()), jid))
 
-app = FastAPI(title='Ava Generation Service', version='1.5')
+app = FastAPI(title='Ava Generation Service', version='1.6')
 _worker_task = None
 
 async def durable_job_worker():
@@ -395,16 +409,16 @@ def health():
     return {
         'service': 'generation-service',
         'status': 'ok',
+        'version': '1.6',
         'script_provider': 'ava-agent',
         'agent_configured': bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY')),
         'openai_configured': bool(os.getenv('OPENAI_API_KEY')),
         'audio_provider': 'elevenlabs' if os.getenv('ELEVENLABS_API_KEY') else 'edge_tts_persian_neural',
         'duration_minutes': {'min': 20, 'max': 60},
+        'duration_targeting_wpm': 130,
         'settings_respected': ['duration', 'format', 'speakers', 'voice_id', 'tone'],
         'persian_normalization': True,
-        'repetition_padding_removed': True,
         'tts_retry': True,
-        'version': '1.5',
     }
 
 @app.get('/readiness')
@@ -414,13 +428,10 @@ def readiness():
         'mode': 'full_ai' if (os.getenv('AVA_AGENT_URL') or os.getenv('OPENAI_API_KEY')) else 'demo',
         'basic_generation_available': True,
         'duration_minutes': {'min': 20, 'max': 60},
-        'settings_respected': ['duration', 'format', 'speakers', 'voice_id', 'tone'],
         'notes': [
-            'Minimum duration is 20 minutes; maximum is 60 minutes.',
-            'format/speakers/voice/tone/duration are applied in script + TTS',
-            'speakers=2 or format=گفتگو or voice=fa-mixed forces dialogue + two voices',
-            'No repetitive paragraph padding',
-            'Edge TTS 429 retries with gTTS fallback enabled',
+            'Script length enforced vs requested duration (~130 Persian wpm).',
+            'Short agent scripts are expanded before TTS.',
+            'format/speakers/voice/tone/duration applied in script + TTS',
         ],
     }
 
