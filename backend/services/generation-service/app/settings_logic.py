@@ -32,9 +32,27 @@ def normalize_format(fmt: str) -> str:
     return mapping.get(fmt, fmt)
 
 
-def edge_voice_for(speaker: int, voice_id: str, dialogue: bool) -> str:
-    """Map AVA voice_id + speaker turn to Edge neural voice."""
-    voice_id = voice_id or "fa-default"
+def edge_voice_for(speaker, voice_id=None, dialogue=False) -> str:
+    """Map AVA voice_id + speaker turn to Edge neural voice.
+
+    Accepts both:
+      edge_voice_for(speaker: int, voice_id: str, dialogue: bool)
+      edge_voice_for(voice_id: str, dialogue: bool)  # legacy 2-arg
+    """
+    # Legacy call: edge_voice_for(voice_id, dialogue)
+    if isinstance(speaker, str) and (voice_id is None or isinstance(voice_id, bool)):
+        dialogue = bool(voice_id) if isinstance(voice_id, bool) else bool(dialogue)
+        voice_id = speaker
+        speaker = 1
+    else:
+        try:
+            speaker = int(speaker)
+        except Exception:
+            speaker = 1
+        voice_id = voice_id or "fa-default"
+        dialogue = bool(dialogue)
+
+    voice_id = (voice_id or "fa-default").strip()
     if voice_id == "fa-male":
         return "fa-IR-FaridNeural"
     if voice_id == "fa-female":
