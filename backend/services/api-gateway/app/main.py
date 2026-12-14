@@ -41,8 +41,17 @@ async def proxy(service:str,request:Request,path:str=''):
   logger.error(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'category':'upstream_network_error'},ensure_ascii=False))
   raise HTTPException(502,detail='Upstream service unavailable: '+service) from exc
  content_type=upstream.headers.get('content-type','')
- preview='[auth body omitted]' if service=='auth' else upstream.text[:160].replace('\\n',' ')
- logger.info(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'status':upstream.status_code,'content_type':content_type,'body_preview':preview},ensure_ascii=False))
+ if service=='auth':
+  try:
+   auth_payload=json.loads(upstream.content)
+   auth_diag={'json_valid':True,'json_type':type(auth_payload).__name__,'json_keys':sorted(auth_payload.keys()) if isinstance(auth_payload,dict) else [],'has_access_token':bool(auth_payload.get('access_token')) if isinstance(auth_payload,dict) else False,'access_token_length':len(auth_payload.get('access_token','')) if isinstance(auth_payload,dict) and isinstance(auth_payload.get('access_token'),str) else 0,'has_user_object':isinstance(auth_payload.get('user'),dict) if isinstance(auth_payload,dict) else False}
+  except (ValueError,TypeError):
+   auth_diag={'json_valid':False,'json_type':'invalid','json_keys':[],'has_access_token':False,'access_token_length':0,'has_user_object':False}
+  preview='[auth body omitted]'
+ else:
+  auth_diag={}
+  preview=upstream.text[:160].replace('\\n',' ')
+ logger.info(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'status':upstream.status_code,'content_type':content_type,'body_bytes':len(upstream.content),'auth_response_diagnostics':auth_diag,'body_preview':preview},ensure_ascii=False))
  headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
  headers['x-request-id']=request_id
  return Response(content=upstream.content,status_code=upstream.status_code,headers=headers)
