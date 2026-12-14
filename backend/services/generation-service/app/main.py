@@ -138,6 +138,29 @@ def _build_free_paired(display: str) -> tuple[str, str]:
     tts_n = normalize_tts_script(apply_basic_tashkeel(display_n))
     return display_n, tts_n
 
+def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
+    """Reject placeholder/filler scripts before any audio is synthesized."""
+    problems: list[str] = []
+    text = (script or "").strip()
+    words = re.findall(r"[\\w\\u200c]+", text, flags=re.UNICODE)
+    minimum_words = max(1200, duration_minutes * 60)
+    if len(words) < minimum_words:
+        problems.append(f"script too short: {len(words)} words; expected at least {minimum_words}")
+    sentences = [re.sub(r"[\\s،؛,.!?؟:]+", " ", x).strip().lower() for x in re.split(r"(?<=[.!?؟])\\s+|\\n+", text) if len(x.strip()) > 35]
+    counts: dict[str, int] = {}
+    for sentence in sentences:
+        counts[sentence] = counts.get(sentence, 0) + 1
+    if any(count >= 3 for count in counts.values()):
+        problems.append("repeated sentences detected")
+    filler = ("در بخش ", "نکته کلیدی در ", "برای این بخش، یک مثال کافی نیست", "از زاویه این بخش حرف می‌زنیم تا از تکرار کلی‌گویی فاصله بگیریم")
+    if sum(text.count(phrase) for phrase in filler) >= 3:
+        problems.append("template-style filler detected")
+    paragraphs = [p.strip() for p in re.split(r"\\n\\s*\\n", text) if len(p.strip()) > 180]
+    normalized = [re.sub(r"[\\W_]+", "", p.lower())[:240] for p in paragraphs]
+    if len(normalized) != len(set(normalized)):
+        problems.append("duplicate paragraphs detected")
+    return problems
+
 
 async def script_provider(req: dict, jid: str | None = None) -> dict:
     agent_url = os.getenv("AVA_AGENT_URL", "").rstrip("/")
@@ -186,6 +209,9 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
                             raise RuntimeError("Ava Agent completed without a valid podcast script")
                         if result.get("tts_script") and result.get("display_script"):
                             return {"display_script": result["display_script"], "tts_script": result["tts_script"], "source": "ava-agent"}
+                        issues = validate_generated_script(script, int(req["duration_minutes"]))
+                        if issues:
+                            raise RuntimeError("Ava Agent script failed quality checks: " + "; ".join(issues))
                         d, t = _build_free_paired(script)
                         return {"display_script": d, "tts_script": t, "source": "ava-agent"}
                 raise RuntimeError("Ava Agent job timed out after 15 minutes")
@@ -255,6 +281,9 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
                                 (5 + int(35 * (index + 1) / section_count), f"در حال نوشتن بخش {index + 1} از {section_count}", int(time.time()), jid),
                             )
             raw = "\n\n".join(sections)
+            issues = validate_generated_script(raw, int(req["duration_minutes"]))
+            if issues:
+                raise RuntimeError("OpenAI script failed quality checks: " + "; ".join(issues))
             d, t = _build_free_paired(raw)
             return {"display_script": d, "tts_script": t, "source": "openai"}
         except Exception:
@@ -265,13 +294,18 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
                         (25, "سرویس هوش مصنوعی موقتاً در دسترس نبود؛ استفاده از مسیر رایگان محلی", int(time.time()), jid),
                     )
 
+    if os.getenv("AVA_ALLOW_TEMPLATE_FALLBACK", "false").strip().lower() not in ("1", "true", "yes"):
+        raise RuntimeError("تولید متن باکیفیت در دسترس نیست؛ سرویس Agent یا OpenAI را بررسی کنید. از تولید متن قالبی و تکراری جلوگیری شد.")
     if jid:
         with db() as conn:
             conn.execute(
                 "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
-                (20, "تولید متن با قالب ساختاریافته رایگان", int(time.time()), jid),
+                (20, "تولید متن با قالب ساختاریافته آزمایشی (fallback مجاز شده)", int(time.time()), jid),
             )
     raw = local_persian_script(req)
+    issues = validate_generated_script(raw, int(req["duration_minutes"]))
+    if issues:
+        raise RuntimeError("Local fallback failed quality checks: " + "; ".join(issues))
     d, t = _build_free_paired(raw)
     return {"display_script": d, "tts_script": t, "source": "free_local"}
 
