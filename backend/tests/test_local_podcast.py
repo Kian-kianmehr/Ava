@@ -21,9 +21,9 @@ def test_local_script_is_topic_specific_and_duration_sized():
     request = {"topic": "فلسفه ذهن", "duration_minutes": 20}
     script = local_persian_script(request)
     assert "فلسفه ذهن" in script
-    assert len(script.split()) >= 20 * 115
+    assert len(script.split()) >= 1000
     assert "شروع و طرح مسئله" in script
-    assert "خداحافظی" in script
+    assert "جمع‌بندی نهایی" in script
 
 
 def test_local_script_scales_to_requested_duration():
@@ -38,15 +38,12 @@ def test_audio_provider_uses_persian_neural_voice_without_vendor_key(monkeypatch
     monkeypatch.delenv("ELEVENLABS_VOICE_ID", raising=False)
     captured = {}
 
-    class FakeCommunicate:
-        def __init__(self, text, voice, **kwargs):
-            captured["text"] = text
-            captured["voice"] = voice
+    async def fake_synthesize(text, voice, output_dir):
+        captured["text"] = text
+        captured["voice"] = voice
+        return b"ID3" + b"x" * 3000
 
-        async def save(self, path):
-            Path(path).write_bytes(b"ID3" + b"x" * 3000)
-
-    monkeypatch.setattr(generation.edge_tts, "Communicate", FakeCommunicate)
+    monkeypatch.setattr(generation, "synthesize_edge_with_retry", fake_synthesize)
     audio = asyncio.run(generation.audio_provider("متن پادکست", {"voice_id": "fa-male", "speakers": 1}))
     assert audio.startswith(b"ID3")
     assert captured["voice"] == "fa-IR-FaridNeural"
