@@ -127,7 +127,7 @@ def test_generation_readiness_truthfully_reports_demo_fallback(monkeypatch):
 
 def test_generation_quality_gate_rejects_short_and_template_scripts():
     short = "این یک متن کوتاه برای آزمایش کیفیت تولید پادکست است. " * 20
-    assert "script too short" in generation.validate_generated_script(short, 20)
+    assert any("script too short" in issue for issue in generation.validate_generated_script(short, 20))
     filler = ("در بخش شروع می‌خواهیم موضوع را یک لایه عمیق‌تر ببینیم. "
               "نکته کلیدی در این بخش این است که ادعا را به مشاهده قابل‌بررسی وصل کنیم. "
               "برای این بخش، یک مثال کافی نیست؛ باید ببینیم مثال نقض چه می‌گوید. "
