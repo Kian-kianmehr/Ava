@@ -33,8 +33,12 @@ async def proxy(service:str,request:Request,path:str=''):
  base=SERVICES.get(service)
  if not base:raise HTTPException(404,'Unknown service route')
  try:
-  headers={k:v for k,v in request.headers.items() if k.lower() not in {'host','content-length','origin','x-forwarded-for'}}
+  # Drop hop-by-hop and client encoding preferences so upstream returns plain JSON
+  # (Render/Cloudflare often respond with br; forwarding Accept-Encoding caused
+  # compressed bodies to be treated as raw JSON and then re-sent without Content-Encoding).
+  headers={k:v for k,v in request.headers.items() if k.lower() not in {'host','content-length','origin','x-forwarded-for','accept-encoding'}}
   headers['x-request-id']=request_id
+  headers['accept-encoding']='identity'
   if request.client: headers['x-forwarded-for']=request.client.host
   upstream=await client.request(request.method,(base+'/'+path).rstrip('/'),params=request.query_params,content=await request.body(),headers=headers)
  except httpx.RequestError as exc:
@@ -45,7 +49,6 @@ async def proxy(service:str,request:Request,path:str=''):
  auth_diag={}
  preview=''
  if service=='auth':
-  # Prefer httpx's decoded .json() / .text so compression and charset are handled.
   try:
    auth_payload=upstream.json()
    auth_diag={'json_valid':True,'json_type':type(auth_payload).__name__,'json_keys':sorted(auth_payload.keys()) if isinstance(auth_payload,dict) else [],'has_access_token':bool(auth_payload.get('access_token')) if isinstance(auth_payload,dict) else False,'access_token_length':len(auth_payload.get('access_token','')) if isinstance(auth_payload,dict) and isinstance(auth_payload.get('access_token'),str) else 0,'has_user_object':isinstance(auth_payload.get('user'),dict) if isinstance(auth_payload,dict) else False}
@@ -66,14 +69,17 @@ async def proxy(service:str,request:Request,path:str=''):
  logger.info(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'status':upstream.status_code,'content_type':content_type,'body_bytes':len(upstream.content),'auth_response_diagnostics':auth_diag,'body_preview':preview},ensure_ascii=False))
  out_headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
  out_headers['x-request-id']=request_id
- # Re-encode auth JSON at the gateway boundary when we successfully parsed it.
  if service=='auth' and auth_diag.get('json_valid') and auth_payload is not None:
   out_headers['content-type']='application/json; charset=utf-8'
   return Response(content=json.dumps(auth_payload,ensure_ascii=False,separators=(',',':')).encode('utf-8'),status_code=upstream.status_code,headers=out_headers)
- # If parse failed on a success status, still forward upstream bytes so clients are not
- # blocked by a gateway-side false positive (common with charset/proxy edge cases).
  if service=='auth' and 200 <= upstream.status_code < 300 and not auth_diag.get('json_valid'):
   logger.error(json.dumps({'request_id':request_id,'service':'auth','path':'/'+path,'category':'invalid_upstream_json','status':upstream.status_code,'body_bytes':len(upstream.content),'auth_response_diagnostics':auth_diag},ensure_ascii=False))
-  out_headers['content-type']=content_type or 'application/json'
-  return Response(content=upstream.content,status_code=upstream.status_code,headers=out_headers)
+  # Prefer decoded text when available so we never forward raw br/gzip bytes without encoding header.
+  try:
+   body=upstream.text.encode('utf-8')
+   out_headers['content-type']='application/json; charset=utf-8'
+  except Exception:
+   body=upstream.content
+   out_headers['content-type']=content_type or 'application/octet-stream'
+  return Response(content=body,status_code=upstream.status_code,headers=out_headers)
  return Response(content=upstream.content,status_code=upstream.status_code,headers=out_headers)
