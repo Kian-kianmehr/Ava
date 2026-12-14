@@ -35,20 +35,20 @@ def db():
 
 
 def owner(auth):
-    if not SECRET:
-        return auth_service_user_id(auth)
-    try:
-        token = auth.removeprefix("Bearer ")
-        header, payload, signature = token.split(".")
-        expected = base64.urlsafe_b64encode(
-            hmac.new(SECRET.encode(), (header + "." + payload).encode(), hashlib.sha256).digest()
-        ).rstrip(b"=").decode()
-        data = json.loads(base64.urlsafe_b64decode(payload + "=" * ((4 - len(payload) % 4) % 4)))
-        if not hmac.compare_digest(signature, expected) or data.get("exp", 0) <= time.time() or not data.get("sub"):
-            raise ValueError
-        return data["sub"]
-    except Exception:
-        raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+    if SECRET:
+        try:
+            token = auth.removeprefix("Bearer ")
+            header, payload, signature = token.split(".")
+            expected = base64.urlsafe_b64encode(
+                hmac.new(SECRET.encode(), (header + "." + payload).encode(), hashlib.sha256).digest()
+            ).rstrip(b"=").decode()
+            data = json.loads(base64.urlsafe_b64decode(payload + "=" * ((4 - len(payload) % 4) % 4)))
+            if not hmac.compare_digest(signature, expected) or data.get("exp", 0) <= time.time() or not data.get("sub"):
+                raise ValueError
+            return data["sub"]
+        except Exception:
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+    return auth_service_user_id(auth)
 
 def auth_service_user_id(auth):
     if not auth.startswith("Bearer "):
