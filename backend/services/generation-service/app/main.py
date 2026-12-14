@@ -455,9 +455,21 @@ app = FastAPI(title="Ava Generation Service", version=VERSION)
 
 
 @app.on_event("startup")
-def _startup() -> None:
+async def _startup() -> None:
+    # Re-queue interrupted work when the SQLite database is on persistent storage.
     with db() as conn:
         conn.execute("SELECT 1")
+        interrupted = conn.execute(
+            "SELECT id FROM jobs WHERE status IN (?, ?) ORDER BY created_at",
+            ("queued", "processing"),
+        ).fetchall()
+        if interrupted:
+            conn.execute(
+                "UPDATE jobs SET status=?, progress=?, message=?, updated_at=? WHERE status IN (?, ?)",
+                ("queued", 0, "بازیابی درخواست پس از راه‌اندازی مجدد", int(time.time()), "queued", "processing"),
+            )
+    for row in interrupted:
+        asyncio.create_task(process_job(row["id"]))
 
 
 def _provider_status() -> dict:

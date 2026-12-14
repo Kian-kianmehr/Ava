@@ -56,6 +56,7 @@ const voiceLabel: Record<string, string> = {
 export default function App() {
   const [topic, setTopic] = useState("");
   const [job, setJob] = useState<GenerationJob | null>(null);
+  const [podcastId, setPodcastId] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
@@ -144,6 +145,16 @@ export default function App() {
   }, [job?.id, job?.status]);
 
   useEffect(() => {
+    if (!podcastId || !job || !["completed", "failed"].includes(job.status)) return;
+    const patch = job.status === "completed"
+      ? { status: "completed", script: job.script || "", tts_script: job.tts_script || "", audio_url: job.audio_url || ("/generation/jobs/" + job.id + "/audio") }
+      : { status: "failed" };
+    void api.updatePodcast(podcastId, patch).catch(error => {
+      console.error("[ava] podcast result persistence failed", error);
+      setError("پادکست تولید شد، اما ذخیره نتیجه در کتابخانه ناموفق بود. لطفاً وضعیت را بررسی کنید.");
+    });
+  }, [podcastId, job?.id, job?.status, job?.script, job?.tts_script, job?.audio_url]);
+  useEffect(() => {
     if (job?.status !== "completed") return;
     const audioPath = job.audio_url || `/generation/jobs/${job.id}/audio`;
     let cancelled = false;
@@ -186,6 +197,7 @@ export default function App() {
     setBusy(true);
     setError("");
     setJob(null);
+    setPodcastId(null);
     setAudioUrl("");
     setPlaying(false);
     setCurrentTime(0);
@@ -206,14 +218,21 @@ export default function App() {
         visibility: "private" as const,
         sources: [] as string[]
       };
-      let podcastId: string | undefined;
-      try {
-        const project = await api.createPodcast(input);
-        podcastId = project.id;
-      } catch (projectError) {
-        console.warn("[ava] podcast project create skipped", projectError);
+      const project = await api.createPodcast(input);
+      if (!project?.id) {
+        throw new ApiError("پروژه پادکست در کتابخانه ذخیره نشد؛ تولید متوقف شد.", 502, true);
       }
-      setJob(await api.createJob(input, podcastId));
+      setPodcastId(project.id);
+      try {
+        setJob(await api.createJob(input, project.id));
+      } catch (jobError) {
+        try {
+          await api.updatePodcast(project.id, { status: "failed" });
+        } catch (persistenceError) {
+          console.error("[ava] failed to mark podcast project after job submission error", persistenceError);
+        }
+        throw jobError;
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "در شروع تولید پادکست خطایی رخ داد.");
     } finally {
