@@ -4,13 +4,13 @@ export type Voice = { id: string; name: string; gender: string; description: str
 export type PodcastInput = { topic: string; duration_minutes: number; format: string; tone: string; audience: string; speakers: number; voice_id: string; visibility?: 'private' | 'public'; sources?: string[]; description?: string; title?: string };
 export type Podcast = {
   id: string; title: string; topic: string; duration_minutes: number; status: string; created_at: string | number;
-  audio_url?: string; script?: string; voice_id?: string; visibility?: 'private' | 'public';
+  audio_url?: string; script?: string; tts_script?: string; voice_id?: string; visibility?: 'private' | 'public';
   description?: string; cover_url?: string; like_count?: number; comment_count?: number; play_count?: number;
   liked?: boolean; bookmarked?: boolean; user_id?: string;
   creator?: { user_id: string; username?: string; display_name?: string; avatar_url?: string };
   position_seconds?: number; duration_seconds?: number;
 };
-export type GenerationJob = { id: string; status: "queued" | "processing" | "completed" | "failed" | "cancelled"; progress: number; message: string; podcast_id?: string; error?: string; script?: string; audio_url?: string };
+export type GenerationJob = { id: string; status: "queued" | "processing" | "completed" | "failed" | "cancelled"; progress: number; message: string; podcast_id?: string; error?: string; script?: string; tts_script?: string; audio_url?: string };
 export type Profile = {
   user_id: string; username?: string; display_name?: string; bio?: string; avatar_url?: string;
   follower_count?: number; following_count?: number; episode_count?: number; total_plays?: number;
@@ -34,6 +34,12 @@ export function setAccessToken(token: string | null) {
   else localStorage.removeItem(tokenKey);
 }
 export function getAccessToken() { return localStorage.getItem(tokenKey); }
+
+function looksLikeHtml(text: string): boolean {
+  const t = (text || "").trim().toLowerCase();
+  return t.startsWith("<!doctype") || t.startsWith("<html") || t.includes("<body") || t.includes("<head");
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
   const controller = new AbortController();
@@ -61,11 +67,25 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         data = text;
       }
     }
+
     if (!response.ok) {
-      const detail = (jsonParsed && data && (data.detail ?? data.message)) || text || response.statusText;
-      throw new ApiError(String(detail), response.status, response.status >= 500, requestId);
+      if (jsonParsed && data && (data.detail != null || data.message != null)) {
+        throw new ApiError(String(data.detail ?? data.message), response.status, response.status >= 500, requestId);
+      }
+      if (text && looksLikeHtml(text)) {
+        throw new ApiError(`HTTP ${response.status}`, response.status, response.status >= 500, requestId, "html_error");
+      }
+      if (text && text.length < 300 && !looksLikeHtml(text)) {
+        throw new ApiError(String(text).trim(), response.status, response.status >= 500, requestId);
+      }
+      throw new ApiError(`HTTP ${response.status}`, response.status, response.status >= 500, requestId);
     }
+
     if (!jsonParsed && response.status !== 204) {
+      if (looksLikeHtml(text || "")) {
+        console.warn("[AVA_API_RESPONSE_PARSE]", `unexpected HTML response requestId=${requestId}`);
+        throw new ApiError("پاسخ نامعتبر از سرور دریافت شد؛ پیش از ارسال مجدد وضعیت را بررسی کنید", response.status, false, requestId, "unexpected_html");
+      }
       throw new ApiError("پاسخ نامعتبر از سرور", response.status, true, requestId, "invalid_json");
     }
     return data as T;
@@ -77,16 +97,26 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     window.clearTimeout(timer);
   }
 }
+
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+
 export const api = {
-  register: (email: string, password: string, full_name?: string) =>
+  // AuthPage + tests call register(name, email, password)
+  register: (full_name: string, email: string, password: string) =>
     request<{ message: string }>("/auth/register", post({ email, password, full_name })),
   verifyEmail: (token: string) => request<{ message: string }>("/auth/verify-email", post({ token })),
   forgotPassword: (email: string) => request<{ message: string }>("/auth/forgot-password", post({ email })),
+  requestPasswordReset: (email: string) => request<{ message: string }>("/auth/forgot-password", post({ email })),
+  resendVerification: (email: string) => request<{ message: string }>("/auth/resend-verification", post({ email })),
   resetPassword: (token: string, password: string) =>
     request<{ message: string }>("/auth/reset-password", post({ token, password })),
   login: (email: string, password: string) =>
     request<{ access_token: string; user: unknown }>("/auth/login", post({ email, password })).then(result => {
+      setAccessToken(result.access_token);
+      return result;
+    }),
+  guestSession: () =>
+    request<{ access_token: string; expires_in?: number; user: { id: string; guest?: boolean } }>("/auth/guest", post({})).then(result => {
       setAccessToken(result.access_token);
       return result;
     }),
@@ -120,6 +150,7 @@ export const api = {
       const text = await response.text();
       let detail = text;
       try { const data = JSON.parse(text); detail = data?.detail ?? data?.message ?? text; } catch {}
+      if (looksLikeHtml(detail)) detail = `HTTP ${response.status}`;
       throw new ApiError(String(detail || "دریافت فایل صوتی ناموفق بود"), response.status, response.status >= 500);
     }
     return URL.createObjectURL(await response.blob());
