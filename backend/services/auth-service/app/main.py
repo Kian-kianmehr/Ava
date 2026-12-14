@@ -95,7 +95,7 @@ def create_verification(uid,email):
  raw=secrets.token_urlsafe(32);digest=hashlib.sha256(raw.encode()).hexdigest()
  with db() as c:c.execute('INSERT INTO email_verifications VALUES(?,?,?)',(digest,uid,int(time.time())+86400))
  link=FRONTEND_URL+'/verify-email?token='+urllib.parse.quote(raw)
- sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\\n'+link+'\\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ sent=send_email(email,'تأیید ایمیل آوا','برای فعال‌سازی حساب آوا روی لینک زیر بزنید. لینک تا ۲۴ ساعت معتبر است:\n'+link+'\nاگر شما ثبت‌نام نکرده‌اید، این ایمیل را نادیده بگیرید.')
  if not sent:
   with db() as c:c.execute('DELETE FROM email_verifications WHERE token_hash=?',(digest,))
  return sent
@@ -144,7 +144,7 @@ def login(b:Credentials,request:Request):
  u=user_response(r['id'],r['email'],r['full_name']);return {'access_token':make_token(u),'token_type':'bearer','user':u}
 def send_reset(to_email,raw_token):
  link=FRONTEND_URL+'/reset-password?token='+urllib.parse.quote(raw_token)
- sent=send_email(to_email,'بازیابی رمز عبور آوا','برای تنظیم رمز عبور جدید روی لینک زیر بزنید. لینک تا ۳۰ دقیقه معتبر است:\\n'+link+'\\nاگر شما درخواست بازیابی نکرده‌اید، این ایمیل را نادیده بگیرید.')
+ sent=send_email(to_email,'بازیابی رمز عبور آوا','برای تنظیم رمز عبور جدید روی لینک زیر بزنید. لینک تا ۳۰ دقیقه معتبر است:\n'+link+'\nاگر شما درخواست بازیابی نکرده‌اید، این ایمیل را نادیده بگیرید.')
  return sent
 @app.post('/forgot-password')
 def forgot(b:ResetRequest,request:Request):
@@ -176,8 +176,11 @@ def me(authorization:str=Header(default='')):
   expected=b64(hmac.new(SECRET.encode(),(h+'.'+p).encode(),hashlib.sha256).digest())
   if header.get('alg')!='HS256' or header.get('typ')!='JWT' or not hmac.compare_digest(s,expected) or int(data['exp'])<time.time() or not data.get('sub'):raise ValueError()
  except Exception:raise HTTPException(401,'توکن نامعتبر یا منقضی شده است')
+ # Guest sessions are not stored in the users table; return identity from the JWT.
+ if data.get('guest') is True:
+  return {'id': data['sub'], 'email': '', 'full_name': '', 'guest': True}
  with db() as c:r=c.execute('SELECT id,email,full_name FROM users WHERE id=?',(data['sub'],)).fetchone()
  if not r:raise HTTPException(401,'کاربر پیدا نشد')
  return user_response(r['id'],r['email'],r['full_name'])
 @app.get('/contract')
-def contract():return {'service':'auth','implemented':['POST /register','POST /login','POST /forgot-password','POST /reset-password','GET /me'],'status':'implemented'}
+def contract():return {'service':'auth','implemented':['POST /register','POST /login','POST /forgot-password','POST /reset-password','GET /me','POST /guest'],'status':'implemented'}
