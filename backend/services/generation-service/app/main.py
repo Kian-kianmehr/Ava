@@ -1,4 +1,4 @@
-"""AVA Generation Service — full AI path + free local fallback (v1.9.2).
+"""AVA Generation Service — full AI path + free local fallback (v1.9.3).
 Keeps OpenAI / Ava-Agent / ElevenLabs when configured.
 Free path: local_persian_script + basic tashkeel + Edge TTS (or gTTS).
 """
@@ -67,7 +67,7 @@ DB = os.getenv("GENERATION_DB_PATH", "/tmp/ava-jobs.sqlite3")
 SECRET = os.getenv("JWT_SECRET", "")
 AUDIO_DIR = Path(os.getenv("AUDIO_STORAGE_DIR", "/tmp/ava-audio"))
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-VERSION = "1.9.2"
+VERSION = "1.9.3"
 MIN_DIACRITIC_COVERAGE = float(os.getenv("MIN_DIACRITIC_COVERAGE", "0.55"))
 
 
@@ -519,10 +519,16 @@ def get_job(jid: str, authorization: str = Header(default="")):
     if r["display_script"]:
         out["display_script"] = r["display_script"]
         out["script_len"] = len(r["display_script"] or "")
+        out["script"] = r["display_script"]
+    elif r["script"]:
+        out["script"] = r["script"]
+        out["script_len"] = len(r["script"] or "")
     if r["tts_script"]:
         out["tts_script"] = r["tts_script"]
     if r["status"] == "completed" and r["audio_file"]:
         out["audio_ready"] = True
+        # Frontend fetches this path through the API gateway with the auth token.
+        out["audio_url"] = f"/generation/jobs/{jid}/audio"
     return out
 
 
