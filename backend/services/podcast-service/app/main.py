@@ -71,17 +71,17 @@ def auth_service_user_id(auth):
 
 class Project(BaseModel):
     topic: str = Field(min_length=2, max_length=1000)
-    duration_minutes: int = Field(ge=20, le=60)
-    format: str = "گفت‌وگو"
+    duration_minutes: int = Field(ge=5, le=60)
+    format: str = "مستند"
     tone: str = "هوشمند و خودمانی"
     audience: str = "علاقه‌مندان کنجکاو"
-    speakers: int = Field(default=2, ge=1, le=3)
+    speakers: int = Field(default=1, ge=1, le=3)
     voice_id: str = "fa-default"
     sources: list[str] = []
     visibility: str = Field(default="private", pattern="^(private|public)$")
 
 
-app = FastAPI(title="Ava Podcast Service", version="1.1")
+app = FastAPI(title="Ava Podcast Service", version="1.2")
 
 
 @app.get("/health")
