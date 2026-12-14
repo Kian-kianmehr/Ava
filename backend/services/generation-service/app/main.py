@@ -72,46 +72,29 @@ MIN_DIACRITIC_COVERAGE = float(os.getenv("MIN_DIACRITIC_COVERAGE", "0.55"))
 
 
 def user_id(auth: str) -> str:
-    if not SECRET:
-        return auth_service_user_id(auth)
-    try:
-        token = auth.removeprefix("Bearer ")
-        h, p, s = token.split(".")
-        expected = (
-            base64.urlsafe_b64encode(
-                hmac.new(SECRET.encode(), (h + "." + p).encode(), hashlib.sha256).digest()
-            )
-            .rstrip(b"=")
-            .decode()
-        )
-        data = json.loads(base64.urlsafe_b64decode(p + "=" * ((4 - len(p) % 4) % 4)))
-        if (
-            not hmac.compare_digest(s, expected)
-            or data.get("exp", 0) <= time.time()
-            or not data.get("sub")
-        ):
-            raise ValueError()
-        return data["sub"]
-    except Exception:
-        raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+    """Ask the issuer to validate user JWTs; service-local secrets must not diverge."""
+    return auth_service_user_id(auth)
 
 
 def auth_service_user_id(auth: str) -> str:
     if not auth.startswith("Bearer "):
         raise HTTPException(401, "توکن ورود ارسال نشده است")
     auth_url = os.getenv("AUTH_SERVICE_URL", "https://ava-auth-service-4vux.onrender.com").rstrip("/")
-    request = urllib.request.Request(auth_url + "/me", headers={"Authorization": auth})
+    request = urllib.request.Request(
+        auth_url + "/me",
+        headers={"Authorization": auth, "Accept": "application/json"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
             result = json.loads(response.read().decode("utf-8"))
-        if not result.get("id"):
+        if not isinstance(result, dict) or not result.get("id"):
             raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
-        return result["id"]
+        return str(result["id"])
     except urllib.error.HTTPError as error:
         if error.code in (401, 403):
             raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
         raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
-    except urllib.error.URLError:
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
         raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
 
 

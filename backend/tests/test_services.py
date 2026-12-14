@@ -1,4 +1,4 @@
-import os,importlib.util,uuid,hashlib,time,re
+import os,importlib.util,uuid,hashlib,time,re,json
 from pathlib import Path
 from fastapi.testclient import TestClient
 os.environ['JWT_SECRET']='ava-ci-test-secret';os.environ['SMTP_HOST']='test.local';os.environ['SMTP_PORT']='587';os.environ['SMTP_USER']='ava-ci-test';os.environ['SMTP_PASSWORD']='test-only';os.environ['SMTP_FROM']='noreply@ava.test'
@@ -16,6 +16,14 @@ def register_and_verify(c,email):
 def auth_headers():
  c=TestClient(auth.app);r=register_and_verify(c,f'{uuid.uuid4()}@example.com');assert r.status_code==200
  return {'Authorization':'Bearer '+r.json()['access_token']}
+class FakeAuthResponse:
+ def __init__(self,body):self.body=body
+ def __enter__(self):return self
+ def __exit__(self,*args):return None
+ def read(self):return json.dumps(self.body).encode()
+def fake_auth_service(request,timeout=12):
+ return FakeAuthResponse({'id':'verified-user-from-auth-service'})
+
 def test_auth_register_login_me():
  c=TestClient(auth.app);email=f'{uuid.uuid4()}@example.com'
  r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
@@ -26,8 +34,10 @@ def test_auth_register_login_me():
  assert c.post('/verify-email',json={'token':token}).status_code==200
  login=c.post('/login',json={'email':email,'password':'password-1234'});assert login.status_code==200
  assert c.get('/me',headers={'Authorization':'Bearer '+login.json()['access_token']}).status_code==200
-def test_podcast_create_list_read_delete():
+def test_podcast_create_list_read_delete(monkeypatch):
  c=TestClient(podcasts.app);headers=auth_headers()
+ monkeypatch.setattr(podcasts.urllib.request,'urlopen',fake_auth_service)
+ monkeypatch.setattr(podcasts,'SECRET','deliberately-different-service-secret')
  assert c.post('/projects',json={'topic':'فلسفه آزادی','duration_minutes':30}).status_code==401
  r=c.post('/projects',json={'topic':'فلسفه آزادی','duration_minutes':30},headers=headers);assert r.status_code==201
  pid=r.json()['id'];assert c.get('/projects/'+pid,headers=headers).status_code==200
@@ -40,6 +50,8 @@ def test_sources_and_voice_catalog():
  assert len(c.get('/sources',headers=headers).json()['sources'])>0
  assert len(TestClient(voices.app).get('/catalog').json()['voices'])>=1
 def test_generation_job_validation_and_status(monkeypatch):
+ monkeypatch.setattr(generation.urllib.request,'urlopen',fake_auth_service)
+ monkeypatch.setattr(generation,'SECRET','deliberately-different-service-secret')
  async def no_op(jid):
   return None
  monkeypatch.setattr(generation,'process_job',no_op)
@@ -50,8 +62,10 @@ def test_generation_job_validation_and_status(monkeypatch):
  assert c.get('/jobs/missing',headers=headers).status_code==404
  assert c.post('/jobs',json={'topic':'x','duration_minutes':3},headers=headers).status_code==422
 
-def test_podcast_visibility_public_feed_and_private_owner():
+def test_podcast_visibility_public_feed_and_private_owner(monkeypatch):
  c=TestClient(podcasts.app);headers=auth_headers()
+ monkeypatch.setattr(podcasts.urllib.request,'urlopen',fake_auth_service)
+ monkeypatch.setattr(podcasts,'SECRET','deliberately-different-service-secret')
  private=c.post('/projects',json={'topic':'پادکست خصوصی','duration_minutes':20},headers=headers)
  public=c.post('/projects',json={'topic':'پادکست عمومی','duration_minutes':25,'visibility':'public'},headers=headers)
  assert private.status_code==201 and private.json()['visibility']=='private'
