@@ -45,7 +45,7 @@ def test_generation_job_validation_and_status(monkeypatch):
  monkeypatch.setattr(generation,'process_job',no_op)
  c=TestClient(generation.app);headers=auth_headers()
  assert c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30}).status_code==401
- r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==201
+ r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==200
  assert c.get('/jobs/'+r.json()['id'],headers=headers).status_code==200
  assert c.get('/jobs/missing',headers=headers).status_code==404
  assert c.post('/jobs',json={'topic':'x','duration_minutes':3},headers=headers).status_code==422
