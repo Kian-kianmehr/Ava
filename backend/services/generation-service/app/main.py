@@ -142,11 +142,11 @@ def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
     """Reject placeholder/filler scripts before any audio is synthesized."""
     problems: list[str] = []
     text = (script or "").strip()
-    words = re.findall(r"[\\w\\u200c]+", text, flags=re.UNICODE)
+    words = re.findall(r"[\w\u200c]+", text, flags=re.UNICODE)
     minimum_words = max(1200, duration_minutes * 60)
     if len(words) < minimum_words:
         problems.append(f"script too short: {len(words)} words; expected at least {minimum_words}")
-    sentences = [re.sub(r"[\\s،؛,.!?؟:]+", " ", x).strip().lower() for x in re.split(r"(?<=[.!?؟])\\s+|\\n+", text) if len(x.strip()) > 35]
+    sentences = [re.sub(r"[\s،؛,.!?؟:]+", " ", x).strip().lower() for x in re.split(r"(?<=[.!?؟])\s+|\n+", text) if len(x.strip()) > 35]
     counts: dict[str, int] = {}
     for sentence in sentences:
         counts[sentence] = counts.get(sentence, 0) + 1
@@ -155,8 +155,8 @@ def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
     filler = ("در بخش ", "نکته کلیدی در ", "برای این بخش، یک مثال کافی نیست", "از زاویه این بخش حرف می‌زنیم تا از تکرار کلی‌گویی فاصله بگیریم")
     if sum(text.count(phrase) for phrase in filler) >= 3:
         problems.append("template-style filler detected")
-    paragraphs = [p.strip() for p in re.split(r"\\n\\s*\\n", text) if len(p.strip()) > 180]
-    normalized = [re.sub(r"[\\W_]+", "", p.lower())[:240] for p in paragraphs]
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if len(p.strip()) > 180]
+    normalized = [re.sub(r"[\W_]+", "", p.lower())[:240] for p in paragraphs]
     if len(normalized) != len(set(normalized)):
         problems.append("duplicate paragraphs detected")
     return problems
