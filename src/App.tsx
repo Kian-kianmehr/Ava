@@ -144,19 +144,25 @@ export default function App() {
   }, [job?.id, job?.status]);
 
   useEffect(() => {
-    if (job?.status !== "completed" || !job.audio_url) return;
+    if (job?.status !== "completed") return;
+    const audioPath = job.audio_url || `/generation/jobs/${job.id}/audio`;
     let cancelled = false;
     let url = "";
-    api.audio(job.audio_url).then(result => {
+    setAudioUrl("");
+    api.audio(audioPath).then(result => {
       url = result;
-      if (!cancelled) setAudioUrl(result);
-      else URL.revokeObjectURL(result);
-    }).catch(e => setError(e.message));
+      if (!cancelled) {
+        setAudioUrl(result);
+        setError("");
+      } else URL.revokeObjectURL(result);
+    }).catch(e => {
+      if (!cancelled) setError(e instanceof Error ? e.message : "دریافت فایل صوتی ناموفق بود");
+    });
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [job?.status, job?.audio_url]);
+  }, [job?.status, job?.id, job?.audio_url]);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -470,19 +476,21 @@ export default function App() {
                       </div>
                     </>
                   ) : (
-                    <p className="studio-secure-note">در حال آماده‌سازی فایل صوتی برای پخش...</p>
+                    <p className="studio-secure-note">
+                      {error ? "دریافت صوت ناموفق بود — دوباره «ساخت پادکست» را بزن یا چند لحظه صبر کن." : "در حال دریافت فایل صوتی برای پخش..."}
+                    </p>
                   )}
 
-                  {job.script && (
+                  {(job as any).script && (
                     <details className="studio-script podcast-script" open>
                       <summary>متن پادکست</summary>
-                      <article>{job.script}</article>
+                      <article>{(job as any).script}</article>
                     </details>
                   )}
 
                   <div className="podcast-player-actions">
-                    <button type="button" className="studio-secondary" onClick={createAnother}>
-                      ساخت پادکست جدید
+                    <button type="button" className="studio-submit secondary" onClick={createAnother}>
+                      <WandSparkles size={18} /> ساخت پادکست جدید
                     </button>
                   </div>
                 </div>
