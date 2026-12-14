@@ -1,4 +1,4 @@
-import os,importlib.util,uuid,hashlib,time,re
+import os,importlib.util,uuid,hashlib,time,re,json
 from pathlib import Path
 from fastapi.testclient import TestClient
 os.environ['JWT_SECRET']='ava-ci-test-secret';os.environ['SMTP_HOST']='test.local';os.environ['SMTP_PORT']='587';os.environ['SMTP_USER']='ava-ci-test';os.environ['SMTP_PASSWORD']='test-only';os.environ['SMTP_FROM']='noreply@ava.test'
@@ -16,6 +16,14 @@ def register_and_verify(c,email):
 def auth_headers():
  c=TestClient(auth.app);r=register_and_verify(c,f'{uuid.uuid4()}@example.com');assert r.status_code==200
  return {'Authorization':'Bearer '+r.json()['access_token']}
+class FakeAuthResponse:
+ def __init__(self,body):self.body=body
+ def __enter__(self):return self
+ def __exit__(self,*args):return None
+ def read(self):return json.dumps(self.body).encode()
+def fake_auth_service(request,timeout=12):
+ return FakeAuthResponse({'id':'verified-user-from-auth-service'})
+
 def test_auth_register_login_me():
  c=TestClient(auth.app);email=f'{uuid.uuid4()}@example.com'
  r=c.post('/register',json={'email':email,'password':'password-1234'});assert r.status_code==201
@@ -40,6 +48,8 @@ def test_sources_and_voice_catalog():
  assert len(c.get('/sources',headers=headers).json()['sources'])>0
  assert len(TestClient(voices.app).get('/catalog').json()['voices'])>=1
 def test_generation_job_validation_and_status(monkeypatch):
+ monkeypatch.setattr(generation.urllib.request,'urlopen',fake_auth_service)
+ monkeypatch.setattr(generation,'SECRET','deliberately-different-service-secret')
  async def no_op(jid):
   return None
  monkeypatch.setattr(generation,'process_job',no_op)
