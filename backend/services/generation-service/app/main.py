@@ -2,10 +2,14 @@ import asyncio, base64, hashlib, hmac, json, os, re, sqlite3, time, uuid
 from pathlib import Path
 import httpx
 import edge_tts
-from tts_helpers import synthesize_edge_with_retry
 import importlib.util
 import urllib.request
 import urllib.error
+
+_TTS_SPEC = importlib.util.spec_from_file_location('ava_tts_helpers', Path(__file__).with_name('tts_helpers.py'))
+_TTS = importlib.util.module_from_spec(_TTS_SPEC)
+_TTS_SPEC.loader.exec_module(_TTS)
+synthesize_edge_with_retry = _TTS.synthesize_edge_with_retry
 
 _LOCAL_SCRIPT_SPEC = importlib.util.spec_from_file_location('ava_local_script', Path(__file__).with_name('local_script.py'))
 _LOCAL_SCRIPT = importlib.util.module_from_spec(_LOCAL_SCRIPT_SPEC)
