@@ -73,3 +73,12 @@ it("accepts intentionally empty 204 responses", async () => {
   const { api } = await import("./api");
   await expect(api.deleteSource("source-1")).resolves.toBeUndefined();
 });
+
+it("parses a valid JSON guest session response with a UTF-8 BOM", async () => {
+  vi.stubEnv("VITE_API_BASE_URL", "https://gateway.test");
+  const guest = { access_token: "header.payload.signature", expires_in: 21600, user: { id: "guest_test", guest: true } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("\\uFEFF" + JSON.stringify(guest) + "\\n", { status: 201, headers: { "content-type": "application/json" } })));
+  const { api, getAccessToken } = await import("./api");
+  await expect(api.guestSession()).resolves.toEqual(guest);
+  expect(getAccessToken()).toBe(guest.access_token);
+});
