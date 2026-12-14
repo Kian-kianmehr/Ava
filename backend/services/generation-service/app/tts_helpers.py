@@ -1,8 +1,4 @@
-"""Edge TTS with retries + gTTS fallback for AVA generation service.
-
-Render/cloud IPs are frequently rate-limited by Microsoft Edge TTS (429).
-Strategy: short Edge retries, then finish the chunk with gTTS so the job completes.
-"""
+"""Edge TTS with retries + gTTS fallback for AVA generation service."""
 from __future__ import annotations
 
 import asyncio
@@ -45,7 +41,6 @@ async def _gtts_bytes(chunk: str) -> bytes:
 
 
 async def synthesize_edge_with_retry(chunk: str, voice: str, audio_dir: Path, retries: int = 3) -> bytes:
-    """Try Edge neural voice a few times; on persistent 429 use gTTS so the episode still finishes."""
     import edge_tts
     import os
 
@@ -56,7 +51,7 @@ async def synthesize_edge_with_retry(chunk: str, voice: str, audio_dir: Path, re
     last_err = None
     for attempt in range(retries):
         try:
-            communicate = edge_tts.Communicate(chunk, voice, rate="+0%", volume="+0%", pitch="+0Hz")
+            communicate = edge_tts.Communicate(chunk, voice, rate="-10%", volume="+0%", pitch="+0Hz")
             audio_path = audio_dir / (str(uuid.uuid4()) + ".mp3")
             await communicate.save(str(audio_path))
             if not audio_path.exists() or audio_path.stat().st_size < 512:
