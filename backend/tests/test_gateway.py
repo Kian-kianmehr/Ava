@@ -13,3 +13,16 @@ def test_gateway_routes_to_service(monkeypatch):
   async def request(self,*args,**kwargs):assert args[1]=='http://voices-service:8003/catalog';return FakeResponse()
  monkeypatch.setattr(gateway,'client',FakeClient());r=TestClient(gateway.app).get('/voices/catalog');assert r.status_code==200 and r.json()=={'voices':[]}
 def test_gateway_unknown_route():assert TestClient(gateway.app).get('/unknown/thing').status_code==404
+
+
+def test_gateway_cors_allows_frontend_request_id_header():
+    response = TestClient(gateway.app).options(
+        "/auth/login",
+        headers={
+            "Origin": "https://ava-podcast-maker.onrender.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,x-request-id",
+        },
+    )
+    assert response.status_code == 200
+    assert "x-request-id" in response.headers.get("access-control-allow-headers", "").lower()
