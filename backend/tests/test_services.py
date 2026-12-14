@@ -55,10 +55,15 @@ def test_podcast_visibility_public_feed_and_private_owner():
  assert private.status_code==201 and private.json()['visibility']=='private'
  assert public.status_code==201 and public.json()['visibility']=='public'
  public_id=public.json()['id']
- c.patch('/projects/'+public_id,json={'status':'completed','script':'متن اپیزود','audio_url':'/generation/jobs/test/audio'},headers=headers)
+ c.patch('/projects/'+public_id,json={'status':'completed','script':'متن اپیزود','tts_script':'مَتنِ اِعراب‌گُذاری‌شُدِهٔ اَپیزود','audio_url':'/generation/jobs/test/audio'},headers=headers)
+ with podcasts.db() as conn:
+  saved=conn.execute('SELECT script,tts_script FROM podcasts WHERE id=?',(public_id,)).fetchone()
+  assert saved['script']=='متن اپیزود'
+  assert saved['tts_script']=='مَتنِ اِعراب‌گُذاری‌شُدِهٔ اَپیزود'
  feed=c.get('/public').json()['podcasts']
  assert any(item['id']==public_id for item in feed)
  assert all(item['id']!=private.json()['id'] for item in feed)
+ assert all('tts_script' not in item for item in feed)
  assert c.get('/public/'+public_id).status_code==200
  assert c.get('/public/'+private.json()['id']).status_code==404
 
