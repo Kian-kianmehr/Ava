@@ -22,8 +22,8 @@ def test_local_script_is_topic_specific_and_duration_sized():
     script = local_persian_script(request)
     assert "فلسفه ذهن" in script
     assert len(script.split()) >= 20 * 115
-    assert "شروع از یک پرسش ساده" in script
-    assert "پایان و ادامه مسیر" in script
+    assert "شروع و طرح مسئله" in script
+    assert "خداحافظی" in script
 
 
 def test_local_script_scales_to_requested_duration():
@@ -47,7 +47,7 @@ def test_audio_provider_uses_persian_neural_voice_without_vendor_key(monkeypatch
             Path(path).write_bytes(b"ID3" + b"x" * 3000)
 
     monkeypatch.setattr(generation.edge_tts, "Communicate", FakeCommunicate)
-    audio = asyncio.run(generation.audio_provider("متن پادکست", "fa-male"))
+    audio = asyncio.run(generation.audio_provider("متن پادکست", {"voice_id": "fa-male", "speakers": 1}))
     assert audio.startswith(b"ID3")
     assert captured["voice"] == "fa-IR-FaridNeural"
     assert captured["text"] == "متن پادکست"
