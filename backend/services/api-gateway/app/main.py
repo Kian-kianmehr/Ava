@@ -54,4 +54,13 @@ async def proxy(service:str,request:Request,path:str=''):
  logger.info(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'status':upstream.status_code,'content_type':content_type,'body_bytes':len(upstream.content),'auth_response_diagnostics':auth_diag,'body_preview':preview},ensure_ascii=False))
  headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
  headers['x-request-id']=request_id
+ # Re-encode auth JSON at the gateway boundary instead of forwarding upstream
+ # bytes/headers verbatim. This prevents a successful 201 auth response from
+ # reaching browsers with mismatched encoding or transport metadata.
+ if service=='auth' and auth_diag.get('json_valid'):
+  headers['content-type']='application/json; charset=utf-8'
+  return Response(content=json.dumps(auth_payload,ensure_ascii=False,separators=(',',':')).encode('utf-8'),status_code=upstream.status_code,headers=headers)
+ if service=='auth' and 200 <= upstream.status_code < 300 and not auth_diag.get('json_valid'):
+  logger.error(json.dumps({'request_id':request_id,'service':'auth','path':'/'+path,'category':'invalid_upstream_json','status':upstream.status_code,'body_bytes':len(upstream.content)},ensure_ascii=False))
+  return Response(content=json.dumps({'detail':'Auth service returned invalid JSON','request_id':request_id},ensure_ascii=False),status_code=502,media_type='application/json')
  return Response(content=upstream.content,status_code=upstream.status_code,headers=headers)
