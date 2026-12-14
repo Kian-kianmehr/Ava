@@ -2,7 +2,7 @@
 Local Persian script generator for AVA.
 
 CRITICAL RULE: Never pad duration by repeating paragraphs or sentences.
-Respects: duration, format, speakers, tone.
+Respects: duration (20–60), format, speakers, tone.
 """
 
 from __future__ import annotations
@@ -30,17 +30,16 @@ def _is_dialogue(req: dict[str, Any]) -> bool:
 
 def local_persian_script(req: dict[str, Any]) -> str:
     topic = _clean_topic(req.get("topic", ""))
-    duration = int(req.get("duration_minutes") or 10)
+    duration = max(20, min(60, int(req.get("duration_minutes") or 20)))
     speakers = int(req.get("speakers") or 1)
     format_label = (req.get("format") or "مستند").strip()
     tone = (req.get("tone") or "هوشمند و خودمانی").strip()
     dialogue = _is_dialogue(req)
 
     # Scale sections with duration without repetition
-    # ~4–5 min of dense spoken content per section
-    max_sections = max(4, min(11, 3 + duration // 5))
+    # ~4–5 min of dense spoken content per section for 20–60 min episodes
+    max_sections = max(6, min(11, duration // 5))
 
-    # Format-specific framing
     if format_label in ("آموزشی", "آموزشی و تحلیلی"):
         style_note = "با رویکرد آموزشی و تحلیلی، مفاهیم را گام‌به‌گام باز کن و مثال کاربردی بزن."
         closing = f"در پایان این قسمت آموزشی درباره «{topic}»، یک نکته را با خودتان نگه دارید و در موقعیت واقعی امتحانش کنید."
@@ -50,7 +49,7 @@ def local_persian_script(req: dict[str, Any]) -> str:
     elif format_label in ("گفتگو", "گفت‌وگو", "گفت‌وگوی دو نفره", "dialogue"):
         style_note = "فضای گفت‌وگوی زنده و رفت‌وبرگشتی بساز."
         closing = f"ممنون که در این گفت‌وگو درباره «{topic}» همراه بودید."
-    else:  # مستند / default
+    else:
         style_note = "با لحن مستند و روایی، لایه‌های موضوع را باز کن و از قطعیت بیش از حد پرهیز کن."
         closing = f"تا قسمت بعد درباره «{topic}»، کنجکاو و دقیق بمانید."
 
@@ -64,7 +63,6 @@ def local_persian_script(req: dict[str, Any]) -> str:
     )
     intro_b = "مجری دوم: آماده‌ام. از کجا شروع کنیم؟"
 
-    # Distinct content angles — never reused as padding
     angles = [
         (
             "شروع و طرح مسئله",
