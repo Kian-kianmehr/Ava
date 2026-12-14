@@ -130,7 +130,7 @@ export const api = {
   podcasts: () => request<{ podcasts: Podcast[] }>("/podcasts/projects"),
   publicPodcasts: () => request<{ podcasts: Podcast[] }>("/podcasts/public"),
   publicPodcast: (id: string) => request<Podcast>("/podcasts/public/" + encodeURIComponent(id)),
-  updatePodcast: (id: string, patch: { visibility?: 'private' | 'public'; title?: string; status?: string; description?: string }) =>
+  updatePodcast: (id: string, patch: { visibility?: 'private' | 'public'; title?: string; status?: string; description?: string; script?: string; tts_script?: string; audio_url?: string }) =>
     request<Podcast>("/podcasts/projects/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify(patch) }),
   podcast: (id: string) => request<Podcast>("/podcasts/projects/" + encodeURIComponent(id)),
   createPodcast: (input: PodcastInput) => request<Podcast>("/podcasts/projects", post(input)),
