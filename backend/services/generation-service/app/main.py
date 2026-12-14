@@ -111,7 +111,7 @@ async def script_provider(req, jid=None):
                 'topic': req['topic'], 'duration_minutes': req['duration_minutes'],
                 'format': 'dialogue' if dialogue else format_label,
                 'audience': req['audience'], 'tone': req['tone'], 'research': True,
-                'generate_audio': False, 'source_text': '\\n'.join(req.get('sources', [])),
+                'generate_audio': False, 'source_text': '\n'.join(req.get('sources', [])),
                 'output_schema': {'display_script': 'Persian transcript without tashkeel', 'tts_script': 'same complete script with contextual Persian tashkeel'},
                 'require_native_persian_diacritics': True
             }
@@ -158,23 +158,23 @@ async def script_provider(req, jid=None):
     style = format_style_instruction(format_label)
     for index in range(section_count):
         prompt = (
-            'You are an expert Iranian Persian podcast writer and Persian phonology editor.\\n'
-            f'Section {index + 1} of {section_count}. Topic: {req["topic"]}.\\n'
-            f'Format: {format_label}. Tone: {req["tone"]}. Audience: {req["audience"]}.\\n'
-            f'Speakers: {"two hosts" if dialogue else "one host"}. Target episode: {req["duration_minutes"]} minutes.\\n'
-            f'{style}\\n'
-            'Return ONE valid JSON object with exactly two string fields: display_script and tts_script.\\n'
-            'Both fields must contain the COMPLETE same section, with identical wording, order, speaker labels, punctuation and sentence boundaries.\\n'
-            'display_script: ordinary clean Iranian Persian without optional vowel marks.\\n'
-            'tts_script: write the Persian natively WITH contextual diacritics from the FIRST TOKEN. Do not write unvowelled text and post-process it. Apply accurate fatha (َ), kasra (ِ), damma (ُ), shadda (ّ), sukun (ْ) throughout; tanwin only when grammatically correct. Vowel-mark Persian words comprehensively, especially ambiguous words, ezafe constructions, verb forms, names and words a TTS could misread. Marks must reflect meaning, syntax and natural Iranian pronunciation. No decorative/random marks. Do not mark punctuation. Preserve all words exactly between versions.\\n'
-            'Do not repeat content, pad with repeated paragraphs, shorten, or restart. Each section adds a distinct new angle. Aim for 500-700 spoken words.\\n'
+            'You are an expert Iranian Persian podcast writer and Persian phonology editor.\n'
+            f'Section {index + 1} of {section_count}. Topic: {req["topic"]}.\n'
+            f'Format: {format_label}. Tone: {req["tone"]}. Audience: {req["audience"]}.\n'
+            f'Speakers: {"two hosts" if dialogue else "one host"}. Target episode: {req["duration_minutes"]} minutes.\n'
+            f'{style}\n'
+            'Return ONE valid JSON object with exactly two string fields: display_script and tts_script.\n'
+            'Both fields must contain the COMPLETE same section, with identical wording, order, speaker labels, punctuation and sentence boundaries.\n'
+            'display_script: ordinary clean Iranian Persian without optional vowel marks.\n'
+            'tts_script: write the Persian natively WITH contextual diacritics from the FIRST TOKEN. Do not write unvowelled text and post-process it. Apply accurate fatha (َ), kasra (ِ), damma (ُ), shadda (ّ), sukun (ْ) throughout; tanwin only when grammatically correct. Vowel-mark Persian words comprehensively, especially ambiguous words, ezafe constructions, verb forms, names and words a TTS could misread. Marks must reflect meaning, syntax and natural Iranian pronunciation. No decorative/random marks. Do not mark punctuation. Preserve all words exactly between versions.\n'
+            'Do not repeat content, pad with repeated paragraphs, shorten, or restart. Each section adds a distinct new angle. Aim for 500-700 spoken words.\n'
         )
-        if index == 0: prompt += 'Start with a strong hook and introduce the topic.\\n'
-        else: prompt += 'Continue naturally without restarting the introduction.\\n'
+        if index == 0: prompt += 'Start with a strong hook and introduce the topic.\n'
+        else: prompt += 'Continue naturally without restarting the introduction.\n'
         if dialogue:
-            prompt += 'Use natural two-host dialogue; label turns «مجری اول:» and «مجری دوم:». Diacritize both speakers fully.\\n'
+            prompt += 'Use natural two-host dialogue; label turns «مجری اول:» and «مجری دوم:». Diacritize both speakers fully.\n'
         else:
-            prompt += 'Single-host narration only; no speaker labels.\\n'
+            prompt += 'Single-host narration only; no speaker labels.\n'
         prompt += 'Return JSON only. No markdown fences or extra keys.'
         async with httpx.AsyncClient(timeout=240) as client:
             response = await client.post(
@@ -200,7 +200,7 @@ async def script_provider(req, jid=None):
             with db() as conn:
                 conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',
                     (5 + int(35 * (index + 1) / section_count), f'در حال نگارش و اعراب‌گذاری بخش {index + 1} از {section_count}', int(time.time()), jid))
-    result = {'display_script': '\\n\\n'.join(display_sections), 'tts_script': '\\n\\n'.join(tts_sections)}
+    result = {'display_script': '\n\n'.join(display_sections), 'tts_script': '\n\n'.join(tts_sections)}
     validate_script_pair(result['display_script'], result['tts_script'], min_coverage=0.30)
     return result
 
@@ -318,28 +318,16 @@ async def process(jid):
         display_script = normalize_display_script(scripts['display_script'])
         tts_script = normalize_tts_script(scripts['tts_script'])
         validate_script_pair(display_script, tts_script, min_coverage=0.30)
-        script = display_script
         target_min = int(req.get('duration_minutes') or 20)
         est = estimate_duration_minutes(tts_script)
         if est < target_min * 0.75:
-            if jid:
-                with db() as c:
-                    c.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',
-                              (42, f'text short ~{est:.0f}m expanding to ~{target_min}m', int(time.time()), jid))
-            local = local_persian_script(req)
-            if len(local.split()) > len(script.split()):
-                script = normalize_persian(local)
-            else:
-                script = normalize_persian(script + '\n\n' + local)
-            est = estimate_duration_minutes(script)
+            raise RuntimeError(f'Generated paired script is too short ({est:.1f} minutes for a {target_min}-minute request); refusing repetitive padding or unvowelled fallback.')
         with db() as c:
             c.execute('UPDATE jobs SET progress=50,message=?,script=?,tts_script=?,updated_at=? WHERE id=?',
                       (f'script ready ~{est:.0f}m; synthesizing audio', display_script, tts_script, int(time.time()), jid))
-        if cancelled(jid):
-            return
+        if cancelled(jid): return
         audio = await audio_provider(tts_script, req, jid)
-        if cancelled(jid):
-            return
+        if cancelled(jid): return
         file = AUDIO_DIR / (jid + '.mp3')
         file.write_bytes(audio)
         if req.get('podcast_id') and os.getenv('PODCAST_SERVICE_URL'):
@@ -399,7 +387,7 @@ def health():
     return {
         'service': 'generation-service',
         'status': 'ok',
-        'version': '1.6',
+        'version': '1.7',
         'script_provider': 'ava-agent',
         'agent_configured': bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY')),
         'openai_configured': bool(os.getenv('OPENAI_API_KEY')),
