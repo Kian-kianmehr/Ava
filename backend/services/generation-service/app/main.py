@@ -61,7 +61,7 @@ async def script_provider(req,jid=None):
  agent_error=None
  if agent_url and service_key:
   try:
-   payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 or req.get('format') in ('گفتگو','گفت‌وگو','dialogue') else req.get('format','single_host'),'audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\\n'.join(req.get('sources',[]))}
+   payload={'topic':req['topic'],'duration_minutes':req['duration_minutes'],'format':'dialogue' if req['speakers']>1 or req.get('format') in ('گفتگو','گفت‌وگو','dialogue') else req.get('format','single_host'),'audience':req['audience'],'tone':req['tone'],'research':True,'generate_audio':False,'source_text':'\n'.join(req.get('sources',[]))}
    headers={'X-Service-Key':service_key}
    async with httpx.AsyncClient(timeout=httpx.Timeout(30,connect=5)) as client:
     response=await client.post(agent_url+'/v1/jobs',json=payload,headers=headers)
@@ -113,7 +113,7 @@ async def script_provider(req,jid=None):
    sections.append(section.strip())
    if jid:
     with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(5+int(35*(index+1)/section_count),'در حال نوشتن بخش '+str(index+1)+' از '+str(section_count),int(time.time()),jid))
- script='\\n\\n'.join(sections)
+ script='\n\n'.join(sections)
  if len(script.split())<target_words*0.55: raise RuntimeError('AI script is substantially shorter than requested duration; refusing to label it full length')
  return script
 def audio_segments(script,mixed=False):
@@ -122,7 +122,7 @@ def audio_segments(script,mixed=False):
   speaker=current_speaker
   text=line.strip()
   if mixed:
-   match=re.match(r'^(?:مجری|گوینده|Speaker)\\s*(اول|دوم|1|2)\\s*[:：-]\\s*(.*)$',text,re.I)
+   match=re.match(r'^(?:مجری|گوینده|Speaker)\s*(اول|دوم|1|2)\s*[:：-]\s*(.*)$',text,re.I)
    if match:
     speaker=2 if match.group(1) in ('دوم','2') else 1
     text=match.group(2).strip()
@@ -132,7 +132,7 @@ def audio_segments(script,mixed=False):
   if current and (speaker!=current_speaker or len(current)+len(text)>2600):
    segments.append((current,current_speaker)); current=''
   current_speaker=speaker
-  current=(current+'\\n'+text).strip()
+  current=(current+'\n'+text).strip()
  if current: segments.append((current,current_speaker))
  return segments or [(script,1)]
 async def audio_provider(script,voice_id,jid=None):
