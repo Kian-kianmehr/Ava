@@ -135,6 +135,8 @@ services:
         fromService: { name: ava-agent, type: web, property: hostport }
       - key: AUDIO_STORAGE_DIR
         value: /data/audio
+      - key: TTS_PREFER_GTTS
+        value: "true"
       - key: PODCAST_SERVICE_URL
         fromService: { name: ava-podcast-service-4vux, type: web, property: hostport }
       - key: OPENAI_API_KEY

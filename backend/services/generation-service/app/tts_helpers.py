@@ -1,12 +1,58 @@
-"""Edge TTS with retries + gTTS fallback for AVA generation service."""
+"""Edge TTS with retries + gTTS fallback for AVA generation service.
+
+Render/cloud IPs are frequently rate-limited by Microsoft Edge TTS (429).
+Strategy: short Edge retries, then finish the chunk with gTTS so the job completes.
+"""
 from __future__ import annotations
+
 import asyncio
 import io
 import uuid
 from pathlib import Path
 
-async def synthesize_edge_with_retry(chunk: str, voice: str, audio_dir: Path, retries: int = 6) -> bytes:
+
+async def _gtts_bytes(chunk: str) -> bytes:
+    from gtts import gTTS
+
+    def _sync() -> bytes:
+        buf = io.BytesIO()
+        text = chunk.strip()
+        if len(text) <= 800:
+            gTTS(text=text, lang="fa", slow=False).write_to_fp(buf)
+            return buf.getvalue()
+        parts = []
+        words = text.split()
+        cur = []
+        n = 0
+        for w in words:
+            cur.append(w)
+            n += len(w) + 1
+            if n >= 700:
+                b = io.BytesIO()
+                gTTS(text=" ".join(cur), lang="fa", slow=False).write_to_fp(b)
+                parts.append(b.getvalue())
+                cur, n = [], 0
+        if cur:
+            b = io.BytesIO()
+            gTTS(text=" ".join(cur), lang="fa", slow=False).write_to_fp(b)
+            parts.append(b.getvalue())
+        return b"".join(parts)
+
+    data = await asyncio.to_thread(_sync)
+    if not data or len(data) < 256:
+        raise RuntimeError("gTTS returned empty audio")
+    return data
+
+
+async def synthesize_edge_with_retry(chunk: str, voice: str, audio_dir: Path, retries: int = 3) -> bytes:
+    """Try Edge neural voice a few times; on persistent 429 use gTTS so the episode still finishes."""
     import edge_tts
+    import os
+
+    prefer_gtts = os.getenv("TTS_PREFER_GTTS", "").lower() in ("1", "true", "yes")
+    if prefer_gtts:
+        return await _gtts_bytes(chunk)
+
     last_err = None
     for attempt in range(retries):
         try:
@@ -24,24 +70,19 @@ async def synthesize_edge_with_retry(chunk: str, voice: str, audio_dir: Path, re
         except Exception as exc:
             last_err = exc
             msg = str(exc).lower()
-            retryable = any(x in msg for x in ("429", "throttl", "rate", "websocket", "timeout", "connection", "temporarily"))
-            if attempt >= retries - 1 or not retryable:
+            rate_limited = "429" in msg or "throttl" in msg or "rate" in msg
+            retryable = rate_limited or any(
+                x in msg for x in ("websocket", "timeout", "connection", "temporarily", "invalid response")
+            )
+            if not retryable:
                 break
-            delay = min(48, 2 ** (attempt + 1))
-            if "429" in msg:
-                delay = max(delay, 8 + attempt * 4)
-            await asyncio.sleep(delay)
+            if rate_limited:
+                break
+            await asyncio.sleep(min(20, 3 * (attempt + 1)))
+
     try:
-        from gtts import gTTS
-        def _sync():
-            buf = io.BytesIO()
-            gTTS(text=chunk, lang="fa", slow=False).write_to_fp(buf)
-            return buf.getvalue()
-        data = await asyncio.to_thread(_sync)
-        if not data or len(data) < 256:
-            raise RuntimeError("gTTS empty")
-        return data
+        return await _gtts_bytes(chunk)
     except Exception as gerr:
         raise RuntimeError(
-            "سرویس صدا موقتاً شلوغ است. چند دقیقه بعد دوباره تلاش کنید. " + str(last_err)[:160]
-        ) from gerr
+            "سرویس صدا موقتاً در دسترس نیست. لطفاً چند دقیقه بعد دوباره تلاش کنید."
+        ) from (last_err or gerr)
