@@ -27,7 +27,7 @@ const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   if (text) {
    // Accept a UTF-8 BOM and surrounding whitespace: both can appear after proxies.
    // Parse JSON even when a proxy or hosting platform sends the wrong content-type.
-   try { data = JSON.parse(text.replace(/^\\uFEFF/, "").trim()); jsonParsed = true; } catch { data = null; }
+   try { data = JSON.parse(text.replace(/^\uFEFF/, "").trim()); jsonParsed = true; } catch { data = null; }
   }
   if (!response.ok) {
    const detail = typeof data === "object" && data ? data?.detail ?? data?.message : null;
