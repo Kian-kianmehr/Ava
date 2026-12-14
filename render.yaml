@@ -82,6 +82,10 @@ services:
     envVars:
       - key: PODCAST_DB_PATH
         value: /data/podcasts.sqlite3
+      - key: JWT_SECRET
+        sync: false
+      - key: AUTH_SERVICE_URL
+        value: https://ava-auth-service-4vux.onrender.com
   - type: web
     name: ava-voices-service-4vux
     runtime: docker
@@ -123,6 +127,10 @@ services:
     envVars:
       - key: GENERATION_DB_PATH
         value: /data/jobs.sqlite3
+      - key: JWT_SECRET
+        sync: false
+      - key: AUTH_SERVICE_URL
+        value: https://ava-auth-service-4vux.onrender.com
       - key: AVA_AGENT_URL
         fromService: { name: ava-agent, type: web, property: hostport }
       - key: AUDIO_STORAGE_DIR
