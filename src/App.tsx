@@ -39,6 +39,20 @@ function formatTime(sec: number) {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+const formatLabel: Record<string, string> = {
+  "مستند": "مستند و روایی",
+  "گفتگو": "گفت‌وگوی دو نفره",
+  "آموزشی": "آموزشی و تحلیلی",
+  "داستانی": "داستانی"
+};
+
+const voiceLabel: Record<string, string> = {
+  "fa-default": "صدای فارسی پیش‌فرض",
+  "fa-female": "صدای زن فارسی",
+  "fa-male": "صدای مرد فارسی",
+  "fa-mixed": "دو صدای زن و مرد"
+};
+
 export default function App() {
   const [topic, setTopic] = useState("");
   const [job, setJob] = useState<GenerationJob | null>(null);
@@ -51,12 +65,40 @@ export default function App() {
   const [voice, setVoice] = useState("fa-default");
   const [tone, setTone] = useState("هوشمند، روان، جذاب و خودمانی");
 
-  // Player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
   const [speed, setSpeed] = useState(1);
+
+  // Keep speakers / format / voice consistent so backend receives coherent settings
+  const onFormatChange = (value: string) => {
+    setFormat(value);
+    if (value === "گفتگو") {
+      setSpeakers(2);
+      if (voice === "fa-default" || voice === "fa-female" || voice === "fa-male") {
+        setVoice("fa-mixed");
+      }
+    }
+  };
+
+  const onSpeakersChange = (value: number) => {
+    setSpeakers(value);
+    if (value === 2) {
+      if (format === "مستند") setFormat("گفتگو");
+      if (voice !== "fa-mixed") setVoice("fa-mixed");
+    } else if (voice === "fa-mixed") {
+      setVoice("fa-default");
+    }
+  };
+
+  const onVoiceChange = (value: string) => {
+    setVoice(value);
+    if (value === "fa-mixed") {
+      setSpeakers(2);
+      if (format !== "گفتگو") setFormat("گفتگو");
+    }
+  };
 
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
@@ -119,13 +161,14 @@ export default function App() {
     setCurrentTime(0);
     setAudioDuration(0);
     try {
+      const effectiveSpeakers = format === "گفتگو" || voice === "fa-mixed" ? 2 : speakers;
       const input = {
         topic: cleanTopic,
         duration_minutes: duration,
         format,
         tone,
         audience: "شنونده کنجکاو",
-        speakers,
+        speakers: effectiveSpeakers,
         voice_id: voice,
         visibility: "private" as const,
         sources: [] as string[]
@@ -228,7 +271,7 @@ export default function App() {
               ))}
             </div>
 
-            <details className="studio-script studio-settings">
+            <details className="studio-script studio-settings" open>
               <summary>تنظیمات حرفه‌ای پادکست</summary>
               <div className="studio-settings-grid">
                 <label>مدت زمان
@@ -237,7 +280,7 @@ export default function App() {
                   </select>
                 </label>
                 <label>نوع روایت
-                  <select value={format} onChange={e => setFormat(e.target.value)}>
+                  <select value={format} onChange={e => onFormatChange(e.target.value)}>
                     <option value="مستند">مستند و روایی</option>
                     <option value="گفتگو">گفت‌وگوی دو نفره</option>
                     <option value="آموزشی">آموزشی و تحلیلی</option>
@@ -245,13 +288,13 @@ export default function App() {
                   </select>
                 </label>
                 <label>تعداد گوینده
-                  <select value={speakers} onChange={e => setSpeakers(Number(e.target.value))}>
+                  <select value={speakers} onChange={e => onSpeakersChange(Number(e.target.value))}>
                     <option value={1}>یک گوینده</option>
                     <option value={2}>دو گوینده / گفتگو</option>
                   </select>
                 </label>
                 <label>پروفایل صدا
-                  <select value={voice} onChange={e => setVoice(e.target.value)}>
+                  <select value={voice} onChange={e => onVoiceChange(e.target.value)}>
                     <option value="fa-default">صدای فارسی پیش‌فرض</option>
                     <option value="fa-female">صدای زن فارسی</option>
                     <option value="fa-male">صدای مرد فارسی</option>
@@ -268,7 +311,10 @@ export default function App() {
                   </select>
                 </label>
               </div>
-              <p>گزینه‌های صدا وابسته به پشتیبانی سرویس تولید صوت متصل هستند.</p>
+              <p className="studio-settings-hint">
+                این تنظیمات مستقیماً روی متن و صدا اثر می‌گذارند:
+                {" "}{formatLabel[format] || format} · {speakers === 2 || format === "گفتگو" || voice === "fa-mixed" ? "دو گوینده" : "یک گوینده"} · {voiceLabel[voice] || voice} · {duration} دقیقه
+              </p>
             </details>
 
             <button className="studio-submit" type="submit" disabled={busy || !topic.trim()}>
@@ -343,7 +389,12 @@ export default function App() {
                       <small>AVA PODCAST</small>
                       <h3>{topic.trim() || "پادکست آوا"}</h3>
                       <p>
-                        {format} · {speakers === 1 ? "تک‌گوینده" : "گفت‌وگو"} · حدود {duration} دقیقه
+                        {formatLabel[format] || format}
+                        {" · "}
+                        {speakers === 2 || format === "گفتگو" || voice === "fa-mixed" ? "دو گوینده" : "یک گوینده"}
+                        {" · "}
+                        {voiceLabel[voice] || voice}
+                        {" · حدود "}{duration}{" دقیقه"}
                       </p>
                     </div>
                   </div>
@@ -360,7 +411,6 @@ export default function App() {
                         onPlay={() => setPlaying(true)}
                         onPause={() => setPlaying(false)}
                       />
-
                       <div className="podcast-player-controls">
                         <button type="button" className="player-main-btn" onClick={togglePlay} aria-label={playing ? "توقف" : "پخش"}>
                           {playing ? <Pause size={22} /> : <Play size={22} />}
@@ -368,7 +418,6 @@ export default function App() {
                         <button type="button" className="player-icon-btn" onClick={resetPlayer} aria-label="از ابتدا">
                           <RotateCcw size={16} />
                         </button>
-
                         <div className="player-timeline">
                           <span>{formatTime(currentTime)}</span>
                           <input
@@ -382,7 +431,6 @@ export default function App() {
                           />
                           <span>{formatTime(audioDuration)}</span>
                         </div>
-
                         <label className="player-speed">
                           سرعت
                           <select value={speed} onChange={e => setSpeed(Number(e.target.value))}>
@@ -391,7 +439,6 @@ export default function App() {
                             ))}
                           </select>
                         </label>
-
                         <a className="player-download" href={audioUrl} download="ava-podcast.mp3">
                           <Download size={16} /> دانلود
                         </a>
@@ -436,8 +483,8 @@ export default function App() {
           <div className="studio-side-card">
             <Sparkles size={18} />
             <div>
-              <b>یک پرامپت، یک پادکست</b>
-              <p>آوا موضوع را می‌فهمد، روایت می‌سازد و برای تولید متن و صوت به Agent متصل می‌شود.</p>
+              <b>تنظیمات واقعی</b>
+              <p>مدت، نوع روایت، تعداد گوینده، پروفایل صدا و لحن مستقیماً روی متن و صوت اثر می‌گذارند.</p>
             </div>
           </div>
           <div className="studio-side-stats">
