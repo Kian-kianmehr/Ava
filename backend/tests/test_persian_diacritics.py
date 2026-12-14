@@ -34,3 +34,27 @@ def test_validate_pair_rejects_unvowelled_tts():
 def test_validate_pair_rejects_content_mismatch():
     with pytest.raises(ValueError, match="mismatch"):
         _norm.validate_script_pair(SAMPLE_DISPLAY, SAMPLE_TTS.replace("دانایی", "اقتصاد"))
+
+def test_diacritics_survive_audio_segmentation_and_reach_tts(monkeypatch):
+    import asyncio
+    import importlib.util
+    captured = []
+    main_spec = importlib.util.spec_from_file_location(
+        "ava_generation_for_diacritics_test", _SERVICE_DIR / "app/main.py"
+    )
+    generation = importlib.util.module_from_spec(main_spec)
+    main_spec.loader.exec_module(generation)
+
+    async def fake_synthesize(text, voice, output_dir):
+        captured.append(text)
+        return b"ID3" + b"x" * 3000
+
+    monkeypatch.setattr(generation, "synthesize_edge_with_retry", fake_synthesize)
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    audio = asyncio.run(generation.audio_provider(
+        SAMPLE_TTS, {"voice_id": "fa-male", "speakers": 1}
+    ))
+    assert audio.startswith(b"ID3")
+    assert captured
+    assert any("سَلام" in chunk for chunk in captured)
+    assert all(_norm.has_persian_diacritics(chunk) for chunk in captured if any(ch.isalpha() for ch in chunk))
