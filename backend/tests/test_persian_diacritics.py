@@ -1,0 +1,36 @@
+import importlib.util
+from pathlib import Path
+import pytest
+
+_SERVICE_DIR = Path(__file__).resolve().parents[1] / "services/generation-service"
+_SPEC = importlib.util.spec_from_file_location("ava_persian_normalize", _SERVICE_DIR / "app/persian_normalize.py")
+_norm = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_norm)
+
+SAMPLE_DISPLAY = "سلام، امروز دربارهٔ زندگی و دانایی گفت‌وگو می‌کنیم. این موضوع به تجربهٔ روزانهٔ ما مربوط است."
+SAMPLE_TTS = "سَلام، اِمروز دَربارِهٔ زِندگی و دانایی گُفت‌وگو می‌کُنیم. این مَوضوع بِه تَجرِبِهٔ روزانِهٔ ما مَربوط اَست."
+
+def test_tts_normalization_preserves_contextual_diacritics():
+    normalized = _norm.normalize_tts_script(SAMPLE_TTS)
+    assert _norm.has_persian_diacritics(normalized)
+    assert "سَلام" in normalized
+    assert "".join(_norm.prepare_for_tts(normalized)) == normalized
+
+def test_display_script_is_clean_but_tts_script_remains_vowelled():
+    display = _norm.normalize_display_script(SAMPLE_TTS)
+    tts = _norm.normalize_tts_script(SAMPLE_TTS)
+    assert not _norm.has_persian_diacritics(display)
+    assert _norm.has_persian_diacritics(tts)
+
+def test_validate_pair_accepts_same_content_with_tashkeel():
+    result = _norm.validate_script_pair(SAMPLE_DISPLAY, SAMPLE_TTS, min_coverage=0.2)
+    assert result["content_similarity"] > 0.985
+    assert result["diacritic_coverage"] >= 0.2
+
+def test_validate_pair_rejects_unvowelled_tts():
+    with pytest.raises(ValueError, match="no Persian diacritics|coverage"):
+        _norm.validate_script_pair(SAMPLE_DISPLAY, SAMPLE_DISPLAY)
+
+def test_validate_pair_rejects_content_mismatch():
+    with pytest.raises(ValueError, match="mismatch"):
+        _norm.validate_script_pair(SAMPLE_DISPLAY, SAMPLE_TTS.replace("دانایی", "اقتصاد"))
