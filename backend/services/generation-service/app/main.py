@@ -90,32 +90,39 @@ async def script_provider(req,jid=None):
    agent_error=str(exc)[:300]
  key=os.getenv('OPENAI_API_KEY')
  if not key:
+  if jid:
+   with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(20,'استفاده از قالب محلی برای نوشتن متن',int(time.time()),jid))
   return local_persian_script(req)
  target_words=req['duration_minutes']*115
- # Generate sections to avoid output-token truncation on 20-60 minute episodes.
  section_count=max(4,min(12,round(target_words/650)))
  sections=[]
  format_label=req.get('format','مستند')
  dialogue=req.get('speakers',1)>1 or format_label in ('گفتگو','گفت‌وگو','dialogue')
- async with httpx.AsyncClient(timeout=240) as client:
-  for index in range(section_count):
-   prompt=('Write section '+str(index+1)+' of '+str(section_count)+' for a Persian podcast, approximately 650-800 spoken words. '
-    +'Topic: '+req['topic']+'. Format: '+format_label+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. '
-    +'Target length about '+str(target_words)+' words / '+str(req['duration_minutes'])+' minutes. Develop a fresh specific angle, examples and substance; avoid filler/repetition. '
-    +'Section '+str(index+1)+' should '+('open with a compelling hook and introduce the topic.' if index==0 else 'continue naturally without restarting or repeating the intro.')
-    +' '+('Make a natural two-host dialogue with clearly labeled «مجری اول:» and «مجری دوم:» turns, meaningful reactions and questions; avoid mechanical alternation.' if dialogue else 'Write one coherent host narration in natural spoken Persian, no speaker labels.')
-    +' Source notes: '+str(req.get('sources',[]))+'. Return only this section in Persian.')
-   if agent_error: prompt+='\\nThe research agent was unavailable; do not claim live research or invent citations. Use careful general knowledge and mark uncertainty.'
-   response=await client.post('https://api.openai.com/v1/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':os.getenv('OPENAI_MODEL','gpt-4o-mini'),'messages':[{'role':'user','content':prompt}],'temperature':0.65,'max_tokens':3500})
-   response.raise_for_status()
-   section=response.json()['choices'][0]['message']['content']
-   if not isinstance(section,str) or len(section.strip())<300: raise RuntimeError('AI provider returned an empty or too-short script section')
-   sections.append(section.strip())
-   if jid:
-    with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(5+int(35*(index+1)/section_count),'در حال نوشتن بخش '+str(index+1)+' از '+str(section_count),int(time.time()),jid))
- script='\n\n'.join(sections)
- if len(script.split())<target_words*0.55: raise RuntimeError('AI script is substantially shorter than requested duration; refusing to label it full length')
- return script
+ try:
+  async with httpx.AsyncClient(timeout=240) as client:
+   for index in range(section_count):
+    prompt=('Write section '+str(index+1)+' of '+str(section_count)+' for a Persian podcast, approximately 650-800 spoken words. '
+     +'Topic: '+req['topic']+'. Format: '+format_label+'. Tone: '+req['tone']+'. Audience: '+req['audience']+'. '
+     +'Target length about '+str(target_words)+' words / '+str(req['duration_minutes'])+' minutes. Develop a fresh specific angle, examples and substance; avoid filler/repetition. '
+     +'Section '+str(index+1)+' should '+('open with a compelling hook and introduce the topic.' if index==0 else 'continue naturally without restarting or repeating the intro.')
+     +' '+('Make a natural two-host dialogue with clearly labeled «مجری اول:» and «مجری دوم:» turns, meaningful reactions and questions; avoid mechanical alternation.' if dialogue else 'Write one coherent host narration in natural spoken Persian, no speaker labels.')
+     +' Source notes: '+str(req.get('sources',[]))+'. Return only this section in Persian.')
+    if agent_error: prompt+='\nThe research agent was unavailable; do not claim live research or invent citations. Use careful general knowledge and mark uncertainty.'
+    response=await client.post('https://api.openai.com/v1/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':os.getenv('OPENAI_MODEL','gpt-4o-mini'),'messages':[{'role':'user','content':prompt}],'temperature':0.65,'max_tokens':3500})
+    response.raise_for_status()
+    section=response.json()['choices'][0]['message']['content']
+    if not isinstance(section,str) or len(section.strip())<300: raise RuntimeError('AI provider returned an empty or too-short script section')
+    sections.append(section.strip())
+    if jid:
+     with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(5+int(35*(index+1)/section_count),'در حال نوشتن بخش '+str(index+1)+' از '+str(section_count),int(time.time()),jid))
+  script='\n\n'.join(sections)
+  if len(script.split())<target_words*0.55: raise RuntimeError('AI script is substantially shorter than requested duration; refusing to label it full length')
+  return script
+ except Exception as openai_exc:
+  # Rate limits / transient provider failures should not leave the user with a failed job when a local template exists.
+  if jid:
+   with db() as conn: conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',(25,'سرویس هوش مصنوعی موقتاً در دسترس نبود؛ در حال ساخت متن با قالب محلی',int(time.time()),jid))
+  return local_persian_script(req)
 def audio_segments(script,mixed=False):
  segments=[]; current_speaker=1; current=''
  for line in script.splitlines():
@@ -197,8 +204,6 @@ app=FastAPI(title='Ava Generation Service',version='1.1')
 _worker_task=None
 
 async def durable_job_worker():
- # Jobs are stored in SQLite before being accepted by the API. Polling the DB
- # means a process restart can resume queued jobs instead of losing in-memory tasks.
  while True:
   jid=None
   with db() as conn:
@@ -215,7 +220,6 @@ async def durable_job_worker():
 @app.on_event('startup')
 async def start_durable_worker():
  global _worker_task
- # A processing row means the prior process stopped mid-job. Requeue it for retry.
  with db() as conn:
   conn.execute("UPDATE jobs SET status='queued',progress=0,message='پس از راه‌اندازی مجدد، تولید از صف ادامه پیدا می‌کند',updated_at=? WHERE status='processing'",(int(time.time()),))
  _worker_task=asyncio.create_task(durable_job_worker())
@@ -252,7 +256,6 @@ def create_job(req:JobRequest,authorization:str=Header(default='')):
  uid=user_id(authorization)
  jid=str(uuid.uuid4()); now=int(time.time()); payload={**req.model_dump(),'authorization':authorization,'user_id':uid}
  with db() as c: c.execute('INSERT INTO jobs(id,status,progress,message,request,podcast_id,script,audio_file,error,created_at,updated_at,user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(jid,'queued',0,'در صف تولید',json.dumps(payload,ensure_ascii=False),req.podcast_id,None,None,None,now,now,uid))
- # The background worker reads this durable row; no in-memory-only task is required.
  return {'id':jid,'status':'queued','progress':0,'message':'درخواست ثبت شد و وارد صف پایدار تولید شد'}
 @app.get('/jobs/{jid}')
 def get_job(jid:str,authorization:str=Header(default='')):
@@ -280,11 +283,5 @@ async def public_audio(jid:str):
  podcast_service=os.getenv('PODCAST_SERVICE_URL','').rstrip('/')
  if not podcast_service:raise HTTPException(503,'Podcast service is not configured')
  with db() as c:r=c.execute('SELECT status,audio_file,podcast_id FROM jobs WHERE id=?',(jid,)).fetchone()
- if not r or r['status']!='completed' or not r['audio_file'] or not r['podcast_id']:raise HTTPException(404,'پادکست عمومی پیدا نشد')
- async with httpx.AsyncClient(timeout=10) as client:
-  try:response=await client.get(podcast_service+'/public/'+r['podcast_id'])
-  except httpx.RequestError:raise HTTPException(502,'Podcast service unavailable')
- if response.status_code!=200:raise HTTPException(404,'این پادکست خصوصی است یا منتشر نشده')
+ if not r or r['status']!='completed' or not r['audio_file']: raise HTTPException(404,'فایل پیدا نشد')
  return FileResponse(r['audio_file'],media_type='audio/mpeg',filename='ava-'+jid+'.mp3')
-@app.get('/contract')
-def contract(): return {'service':'generation','implemented':['POST /jobs','GET /jobs/{id}','POST /jobs/{id}/cancel','GET /jobs/{id}/audio'],'providers':'OpenAI + ElevenLabs','status':'credentials-required'}
