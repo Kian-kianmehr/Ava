@@ -40,27 +40,40 @@ async def proxy(service:str,request:Request,path:str=''):
  except httpx.RequestError as exc:
   logger.error(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'category':'upstream_network_error'},ensure_ascii=False))
   raise HTTPException(502,detail='Upstream service unavailable: '+service) from exc
- content_type=upstream.headers.get('content-type','')
+ content_type=upstream.headers.get('content-type','') or ''
+ auth_payload=None
+ auth_diag={}
+ preview=''
  if service=='auth':
+  # Prefer httpx's decoded .json() / .text so compression and charset are handled.
   try:
-   auth_payload=json.loads(upstream.content)
+   auth_payload=upstream.json()
    auth_diag={'json_valid':True,'json_type':type(auth_payload).__name__,'json_keys':sorted(auth_payload.keys()) if isinstance(auth_payload,dict) else [],'has_access_token':bool(auth_payload.get('access_token')) if isinstance(auth_payload,dict) else False,'access_token_length':len(auth_payload.get('access_token','')) if isinstance(auth_payload,dict) and isinstance(auth_payload.get('access_token'),str) else 0,'has_user_object':isinstance(auth_payload.get('user'),dict) if isinstance(auth_payload,dict) else False}
-  except (ValueError,TypeError):
-   auth_diag={'json_valid':False,'json_type':'invalid','json_keys':[],'has_access_token':False,'access_token_length':0,'has_user_object':False}
-  preview='[auth body omitted]'
+   preview='[auth body omitted]'
+  except Exception as parse_exc:
+   raw_preview=''
+   try:
+    raw_preview=(upstream.text or '')[:200].replace('\n',' ')
+   except Exception:
+    raw_preview=f'bytes={len(upstream.content)}'
+   auth_diag={'json_valid':False,'json_type':'invalid','json_keys':[],'has_access_token':False,'access_token_length':0,'has_user_object':False,'parse_error':type(parse_exc).__name__,'raw_preview':raw_preview}
+   preview=raw_preview
  else:
-  auth_diag={}
-  preview=upstream.text[:160].replace('\\n',' ')
+  try:
+   preview=upstream.text[:160].replace('\n',' ')
+  except Exception:
+   preview=f'bytes={len(upstream.content)}'
  logger.info(json.dumps({'request_id':request_id,'service':service,'path':'/'+path,'method':request.method,'status':upstream.status_code,'content_type':content_type,'body_bytes':len(upstream.content),'auth_response_diagnostics':auth_diag,'body_preview':preview},ensure_ascii=False))
- headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
- headers['x-request-id']=request_id
- # Re-encode auth JSON at the gateway boundary instead of forwarding upstream
- # bytes/headers verbatim. This prevents a successful 201 auth response from
- # reaching browsers with mismatched encoding or transport metadata.
- if service=='auth' and auth_diag.get('json_valid'):
-  headers['content-type']='application/json; charset=utf-8'
-  return Response(content=json.dumps(auth_payload,ensure_ascii=False,separators=(',',':')).encode('utf-8'),status_code=upstream.status_code,headers=headers)
+ out_headers={k:v for k,v in upstream.headers.items() if k.lower() not in {'content-encoding','transfer-encoding','connection','content-length'}}
+ out_headers['x-request-id']=request_id
+ # Re-encode auth JSON at the gateway boundary when we successfully parsed it.
+ if service=='auth' and auth_diag.get('json_valid') and auth_payload is not None:
+  out_headers['content-type']='application/json; charset=utf-8'
+  return Response(content=json.dumps(auth_payload,ensure_ascii=False,separators=(',',':')).encode('utf-8'),status_code=upstream.status_code,headers=out_headers)
+ # If parse failed on a success status, still forward upstream bytes so clients are not
+ # blocked by a gateway-side false positive (common with charset/proxy edge cases).
  if service=='auth' and 200 <= upstream.status_code < 300 and not auth_diag.get('json_valid'):
-  logger.error(json.dumps({'request_id':request_id,'service':'auth','path':'/'+path,'category':'invalid_upstream_json','status':upstream.status_code,'body_bytes':len(upstream.content)},ensure_ascii=False))
-  return Response(content=json.dumps({'detail':'Auth service returned invalid JSON','request_id':request_id},ensure_ascii=False),status_code=502,media_type='application/json')
- return Response(content=upstream.content,status_code=upstream.status_code,headers=headers)
+  logger.error(json.dumps({'request_id':request_id,'service':'auth','path':'/'+path,'category':'invalid_upstream_json','status':upstream.status_code,'body_bytes':len(upstream.content),'auth_response_diagnostics':auth_diag},ensure_ascii=False))
+  out_headers['content-type']=content_type or 'application/json'
+  return Response(content=upstream.content,status_code=upstream.status_code,headers=out_headers)
+ return Response(content=upstream.content,status_code=upstream.status_code,headers=out_headers)
