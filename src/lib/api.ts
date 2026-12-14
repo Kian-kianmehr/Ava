@@ -23,9 +23,11 @@ const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const contentType = response.headers.get("content-type") || "";
   const text = await response.text();
   let data: any = null;
+  let jsonParsed = false;
   if (text) {
+   // Accept a UTF-8 BOM and surrounding whitespace: both can appear after proxies.
    // Parse JSON even when a proxy or hosting platform sends the wrong content-type.
-   try { data = JSON.parse(text); } catch { data = null; }
+   try { data = JSON.parse(text.replace(/^\\uFEFF/, "").trim()); jsonParsed = true; } catch { data = null; }
   }
   if (!response.ok) {
    const detail = typeof data === "object" && data ? data?.detail ?? data?.message : null;
@@ -40,7 +42,7 @@ const timer = window.setTimeout(() => controller.abort(), timeoutMs);
    throw new ApiError(String(safeMessage), response.status, response.status >= 500 || response.status === 429);
   }
   if (response.status === 204 || !text.trim()) return undefined as T;
-  if (data === null) {
+  if (!jsonParsed) {
    const isHtml = /text\/html|<\s*(html|!doctype|body|head)/i.test(contentType + " " + text.slice(0, 120));
    const preview = path.startsWith("/auth/") ? "[auth response omitted]" : text.replace(/\s+/g, " ").trim().slice(0, 160);
    const category = isHtml ? "unexpected_html" : "malformed_json";
@@ -56,7 +58,13 @@ const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 }
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const api = {
- guestSession: () => request<{ access_token: string; expires_in: number; user: { id: string; guest: boolean } }>("/auth/guest", post({})).then(result => { setAccessToken(result.access_token); return result; }),
+ guestSession: async () => {
+  const result = await request<{ access_token: string; expires_in: number; user: { id: string; guest: boolean } }>("/auth/guest", post({}));
+  if (!result || typeof result.access_token !== "string" || result.access_token.split(".").length !== 3 || !result.user?.id || result.user.guest !== true) {
+   throw new ApiError("سرور نشست مهمان را ساخت اما پاسخ آن توکن معتبر نداشت. درخواست مجدد خودکار انجام نشد.", 502, false);
+  }
+  setAccessToken(result.access_token); return result;
+ },
  register: (full_name: string, email: string, password: string) => request<{ message: string }>("/auth/register", post({ full_name, email, password })),
  verifyEmail: (token: string) => request<{ message: string }>("/auth/verify-email", post({ token })),
  resendVerification: (email: string) => request<{ message: string }>("/auth/resend-verification", post({ email })),
