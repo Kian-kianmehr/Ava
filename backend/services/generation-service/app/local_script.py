@@ -143,7 +143,7 @@ def local_persian_script(req: dict[str, Any]) -> str:
     full = f"پادکست درباره {topic}\n\n" + script
     words = len(full.split())
     guard = 0
-    while words < int(target_words * 0.85) and guard < 8:
+    while words < int(target_words * 0.90) and guard < 8:
         guard += 1
         full += (
             f"\n\nگسترش بیشتر {guard}. "

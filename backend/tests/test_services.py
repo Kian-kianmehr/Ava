@@ -43,7 +43,7 @@ def test_generation_job_validation_and_status(monkeypatch):
  monkeypatch.setattr(generation,'process',lambda jid: None)
  c=TestClient(generation.app);headers=auth_headers()
  assert c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30}).status_code==401
- r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==202
+ r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==201
  assert c.get('/jobs/'+r.json()['id'],headers=headers).status_code==200
  assert c.get('/jobs/missing',headers=headers).status_code==404
  assert c.post('/jobs',json={'topic':'x','duration_minutes':3},headers=headers).status_code==422
@@ -55,10 +55,15 @@ def test_podcast_visibility_public_feed_and_private_owner():
  assert private.status_code==201 and private.json()['visibility']=='private'
  assert public.status_code==201 and public.json()['visibility']=='public'
  public_id=public.json()['id']
- c.patch('/projects/'+public_id,json={'status':'completed','script':'متن اپیزود','audio_url':'/generation/jobs/test/audio'},headers=headers)
+ c.patch('/projects/'+public_id,json={'status':'completed','script':'متن اپیزود','tts_script':'مَتنِ اِعراب‌گُذاری‌شُدِهٔ اَپیزود','audio_url':'/generation/jobs/test/audio'},headers=headers)
+ with podcasts.db() as conn:
+  saved=conn.execute('SELECT script,tts_script FROM podcasts WHERE id=?',(public_id,)).fetchone()
+  assert saved['script']=='متن اپیزود'
+  assert saved['tts_script']=='مَتنِ اِعراب‌گُذاری‌شُدِهٔ اَپیزود'
  feed=c.get('/public').json()['podcasts']
  assert any(item['id']==public_id for item in feed)
  assert all(item['id']!=private.json()['id'] for item in feed)
+ assert all('tts_script' not in item for item in feed)
  assert c.get('/public/'+public_id).status_code==200
  assert c.get('/public/'+private.json()['id']).status_code==404
 
@@ -95,8 +100,8 @@ def test_generation_readiness_truthfully_reports_demo_fallback(monkeypatch):
  c=TestClient(generation.app)
  health=c.get('/health').json()
  ready=c.get('/readiness').json()
- assert health['script_provider']=='topic_template_fallback'
- assert ready['mode']=='demo_fallback'
- assert ready['basic_generation_available'] is True
- assert ready['fallback_script_is_template'] is True
+ assert health['script_provider']=='unavailable'
+ assert ready['mode']=='unavailable'
+ assert ready['basic_generation_available'] is False
+ assert ready['fallback_script_is_template'] is False
  assert 'OPENAI_API_KEY (AI script generation)' in ready['missing_optional_configuration']
