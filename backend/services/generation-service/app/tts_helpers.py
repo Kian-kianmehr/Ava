@@ -5,8 +5,12 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import re
 import uuid
 from pathlib import Path
+
+# Arabic/Persian combining marks (tashkeel) — gTTS often chokes on these
+_DIACRITICS = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
 
 
 def _gtts_available() -> bool:
@@ -17,19 +21,36 @@ def _gtts_available() -> bool:
         return False
 
 
+def _strip_for_gtts(text: str) -> str:
+    text = _DIACRITICS.sub("", text or "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
 async def _gtts_bytes(chunk: str) -> bytes:
     from gtts import gTTS
 
     def _one(text: str) -> bytes:
         buf = io.BytesIO()
-        gTTS(text=text, lang="fa", slow=False).write_to_fp(buf)
-        return buf.getvalue()
+        # Try fa then ar as last-resort language tag if fa is blocked
+        last = None
+        for lang in ("fa", "ar"):
+            try:
+                buf = io.BytesIO()
+                gTTS(text=text, lang=lang, slow=False).write_to_fp(buf)
+                data = buf.getvalue()
+                if data and len(data) >= 128:
+                    return data
+            except Exception as exc:
+                last = exc
+                continue
+        raise RuntimeError(f"gTTS failed: {last}")
 
     def _sync() -> bytes:
-        text = (chunk or "").strip()
+        text = _strip_for_gtts(chunk)
         if not text:
             raise RuntimeError("empty TTS chunk")
-        if len(text) <= 200:
+        if len(text) <= 180:
             return _one(text)
         parts: list[bytes] = []
         words = text.split()
@@ -38,11 +59,11 @@ async def _gtts_bytes(chunk: str) -> bytes:
         for w in words:
             cur.append(w)
             n += len(w) + 1
-            if n >= 180:
+            if n >= 160:
                 parts.append(_one(" ".join(cur)))
                 cur, n = [], 0
                 import time as _t
-                _t.sleep(0.35)
+                _t.sleep(0.4)
         if cur:
             parts.append(_one(" ".join(cur)))
         return b"".join(parts)
@@ -56,8 +77,11 @@ async def _gtts_bytes(chunk: str) -> bytes:
 async def _edge_bytes(chunk: str, voice: str, audio_dir: Path) -> bytes:
     import edge_tts
 
+    text = (chunk or "").strip()
+    if not text:
+        raise RuntimeError("empty TTS chunk")
     communicate = edge_tts.Communicate(
-        chunk, voice, rate="-10%", volume="+0%", pitch="+0Hz"
+        text, voice, rate="-10%", volume="+0%", pitch="+0Hz"
     )
     audio_path = audio_dir / (str(uuid.uuid4()) + ".mp3")
     await communicate.save(str(audio_path))
@@ -72,11 +96,13 @@ async def _edge_bytes(chunk: str, voice: str, audio_dir: Path) -> bytes:
 
 
 async def synthesize_edge_with_retry(
-    chunk: str, voice: str, audio_dir: Path, retries: int = 4
+    chunk: str, voice: str, audio_dir: Path, retries: int = 6
 ) -> bytes:
+    """Edge neural first; gTTS only as fallback. Prefer Edge for Persian quality."""
     prefer_gtts = os.getenv("TTS_PREFER_GTTS", "").lower() in ("1", "true", "yes")
     last_err: Exception | None = None
 
+    # Soft preference only: one quick gTTS attempt, then always Edge
     if prefer_gtts and _gtts_available():
         try:
             return await _gtts_bytes(chunk)
@@ -93,15 +119,24 @@ async def synthesize_edge_with_retry(
             retryable = rate_limited or any(
                 x in msg
                 for x in (
-                    "websocket", "timeout", "connection", "temporarily",
-                    "invalid response", "503", "502",
+                    "websocket",
+                    "timeout",
+                    "connection",
+                    "temporarily",
+                    "invalid response",
+                    "503",
+                    "502",
+                    "ssl",
+                    "network",
                 )
             )
-            if not retryable or attempt >= retries - 1:
+            if not retryable and attempt >= 1:
                 break
-            delay = min(30, 2 ** (attempt + 1))
+            if attempt >= retries - 1:
+                break
+            delay = min(40, 2 ** (attempt + 1))
             if rate_limited:
-                delay = max(delay, 10 + attempt * 5)
+                delay = max(delay, 12 + attempt * 6)
             await asyncio.sleep(delay)
 
     if _gtts_available():
