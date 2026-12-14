@@ -71,7 +71,7 @@ def auth_service_user_id(auth):
 
 class Project(BaseModel):
     topic: str = Field(min_length=2, max_length=1000)
-    duration_minutes: int = Field(ge=5, le=60)
+    duration_minutes: int = Field(ge=20, le=60)
     format: str = "مستند"
     tone: str = "هوشمند و خودمانی"
     audience: str = "علاقه‌مندان کنجکاو"
@@ -81,12 +81,12 @@ class Project(BaseModel):
     visibility: str = Field(default="private", pattern="^(private|public)$")
 
 
-app = FastAPI(title="Ava Podcast Service", version="1.2")
+app = FastAPI(title="Ava Podcast Service", version="1.3")
 
 
 @app.get("/health")
 def health():
-    return {"service": "podcast-service", "status": "ok"}
+    return {"service": "podcast-service", "status": "ok", "duration_minutes": {"min": 20, "max": 60}}
 
 
 @app.post("/projects", status_code=201)
@@ -206,5 +206,6 @@ def contract():
             "PATCH /projects/{id}", "DELETE /projects/{id}", "GET /public",
             "GET /public/{id}", "PATCH visibility",
         ],
+        "duration_minutes": {"min": 20, "max": 60},
         "status": "implemented",
     }
