@@ -43,7 +43,7 @@ def _base_normalize(text:str)->str:
  text=text.translate(_ARABIC_TO_PERSIAN)
  text=re.sub(r"[ \t]+"," ",text);text=re.sub(r"\n{3,}","\n\n",text)
  for pattern,repl in _HALF_SPACE_PATTERNS:text=re.sub(pattern,repl,text)
- text=re.sub(r"([.!?\u061f\u060c\u061b:])([^\s\n])",r"\1 \2",text)
+ text=re.sub(r"([.!?؟،؛:])([^\s\n])",r"\1 \2",text)
  return re.sub(r" {2,}"," ",text).strip()
 def normalize_persian(text:str)->str:
  """Normalize Persian typography but NEVER strip vowel marks."""
@@ -71,7 +71,6 @@ def validate_script_pair(display_script:str,tts_script:str,min_coverage:float=0.
  if not has_persian_diacritics(tts_script):raise ValueError("tts_script contains no Persian diacritics")
  coverage=diacritic_coverage(tts_script)
  if coverage<min_coverage:raise ValueError(f"tts_script diacritic coverage too low: {coverage:.1%}")
- # Compare normalized text with punctuation/spacing ignored; tolerate orthographic marks only.
  def compact(s):
   s=DIACRITICS_RE.sub("",s).translate(_ARABIC_TO_PERSIAN)
   return re.sub(r"[^\u0600-\u06FF\w]","",s).casefold()
@@ -82,7 +81,7 @@ def validate_script_pair(display_script:str,tts_script:str,min_coverage:float=0.
 def prepare_for_tts(text:str,max_chunk_chars:int=900)->list[str]:
  text=normalize_tts_script(text)
  if len(text)<=max_chunk_chars:return [text]
- sentences=re.split(r"(?<=[.!?\u061f])\s+",text);chunks=[];current=""
+ sentences=re.split(r"(?<=[.!?؟])\s+",text);chunks=[];current=""
  for sent in sentences:
   if not sent.strip():continue
   if len(current)+len(sent)+1<=max_chunk_chars:current=(current+" "+sent).strip()
@@ -101,3 +100,35 @@ def prepare_for_tts(text:str,max_chunk_chars:int=900)->list[str]:
  return chunks or [text]
 def estimate_duration_minutes(script:str,wpm:int=130)->float:
  return len((script or "").split())/max(80,wpm)
+
+
+def apply_basic_tashkeel(text: str) -> str:
+    """Lightweight free-path diacritizer for offline/demo TTS."""
+    if not text:
+        return text
+    replacements = [
+        (r'(?<![\u064B-\u0652])\bو\b', 'وَ'),
+        (r'(?<![\u064B-\u0652])\bدر\b', 'دَر'),
+        (r'(?<![\u064B-\u0652])\bاز\b', 'اَز'),
+        (r'(?<![\u064B-\u0652])\bبه\b', 'بِه'),
+        (r'(?<![\u064B-\u0652])\bکه\b', 'کِه'),
+        (r'(?<![\u064B-\u0652])\bبرای\b', 'بَرای'),
+        (r'(?<![\u064B-\u0652])\bیک\b', 'یِک'),
+        (r'(?<![\u064B-\u0652])\bهم\b', 'هَم'),
+        (r'(?<![\u064B-\u0652])\bاگر\b', 'اَگَر'),
+        (r'(?<![\u064B-\u0652])\bولی\b', 'وَلی'),
+        (r'(?<![\u064B-\u0652])\bاما\b', 'اَمّا'),
+        (r'(?<![\u064B-\u0652])\bچرا\b', 'چِرا'),
+        (r'(?<![\u064B-\u0652])\bچه\b', 'چِه'),
+    ]
+    out = text
+    for pat, rep in replacements:
+        out = re.sub(pat, rep, out)
+    return out
+
+
+def free_paired_scripts(display: str) -> dict[str, str]:
+    """Build a free-mode paired script: clean display + lightly marked TTS variant."""
+    display_n = normalize_display_script(display)
+    tts_n = normalize_tts_script(apply_basic_tashkeel(display_n))
+    return {"display_script": display_n, "tts_script": tts_n}
