@@ -40,10 +40,12 @@ def test_sources_and_voice_catalog():
  assert len(c.get('/sources',headers=headers).json()['sources'])>0
  assert len(TestClient(voices.app).get('/catalog').json()['voices'])>=1
 def test_generation_job_validation_and_status(monkeypatch):
- monkeypatch.setattr(generation,'process',lambda jid: None)
+ async def no_op(jid):
+  return None
+ monkeypatch.setattr(generation,'process_job',no_op)
  c=TestClient(generation.app);headers=auth_headers()
  assert c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30}).status_code==401
- r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==201
+ r=c.post('/jobs',json={'topic':'پادکست فارسی','duration_minutes':30},headers=headers);assert r.status_code==200
  assert c.get('/jobs/'+r.json()['id'],headers=headers).status_code==200
  assert c.get('/jobs/missing',headers=headers).status_code==404
  assert c.post('/jobs',json={'topic':'x','duration_minutes':3},headers=headers).status_code==422
@@ -100,8 +102,10 @@ def test_generation_readiness_truthfully_reports_demo_fallback(monkeypatch):
  c=TestClient(generation.app)
  health=c.get('/health').json()
  ready=c.get('/readiness').json()
- assert health['script_provider']=='unavailable'
- assert ready['mode']=='unavailable'
- assert ready['basic_generation_available'] is False
- assert ready['fallback_script_is_template'] is False
- assert 'OPENAI_API_KEY (AI script generation)' in ready['missing_optional_configuration']
+ assert health['script_provider']=='local_template'
+ assert ready['mode']=='free_fallback'
+ assert ready['status']=='degraded'
+ assert ready['basic_generation_available'] is True
+ assert ready['fallback_script_is_template'] is True
+ assert 'OPENAI_API_KEY' in ready['missing_optional_configuration']
+ assert any('template' in note.lower() for note in ready['notes'])

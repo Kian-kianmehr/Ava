@@ -412,12 +412,30 @@ async def process_job(jid: str) -> None:
         pair = await script_provider(req, jid)
         display_script = pair["display_script"]
         tts_script = pair["tts_script"]
+        if validate_script_pair is not None:
+            # Enforce paired transcript integrity and the presence of real Persian marks.
+            # The low floor accepts the lightweight offline fallback without pretending it
+            # has the quality of a contextual diacritizer.
+            pair_validation = validate_script_pair(
+                display_script, tts_script, min_coverage=0.01
+            )
+        else:
+            pair_validation = {"diacritic_coverage": diacritic_coverage(tts_script)}
+            if not display_script.strip() or not tts_script.strip():
+                raise RuntimeError("Generated script pair is empty")
         with db() as conn:
             conn.execute(
                 "UPDATE jobs SET progress=?,message=?,script=?,display_script=?,tts_script=?,updated_at=? WHERE id=?",
                 (45, "متن آماده شد؛ شروع تولید صوت", display_script, display_script, tts_script, int(time.time()), jid),
             )
         audio = await audio_provider(tts_script, req, jid)
+        has_id3 = audio.startswith(b"ID3")
+        has_mpeg_frame = any(
+            audio[index] == 0xFF and (audio[index + 1] & 0xE0) == 0xE0
+            for index in range(min(len(audio) - 1, 4096))
+        )
+        if len(audio) < 2048 or not (has_id3 or has_mpeg_frame):
+            raise RuntimeError("TTS output is not a valid-looking MP3 stream")
         path = AUDIO_DIR / (jid + ".mp3")
         path.write_bytes(audio)
         with db() as conn:
@@ -442,21 +460,32 @@ def _startup() -> None:
         conn.execute("SELECT 1")
 
 
+def _provider_status() -> dict:
+    agent_configured = bool(os.getenv("AVA_AGENT_URL") and os.getenv("AVA_AGENT_SERVICE_KEY"))
+    openai_configured = bool(os.getenv("OPENAI_API_KEY"))
+    elevenlabs_configured = bool(os.getenv("ELEVENLABS_API_KEY") and os.getenv("ELEVENLABS_VOICE_ID"))
+    return {
+        "agent_configured": agent_configured,
+        "openai_configured": openai_configured,
+        "elevenlabs_configured": elevenlabs_configured,
+        "script_provider": "ava-agent" if agent_configured else "openai" if openai_configured else "local_template",
+        "audio_provider": "elevenlabs" if elevenlabs_configured else "edge_tts",
+        "mode": "full_ai" if (agent_configured or openai_configured) else "free_fallback",
+    }
+
+
 @app.get("/health")
 def health():
+    providers = _provider_status()
     return {
         "service": "generation-service",
         "status": "ok",
         "version": VERSION,
-        "script_provider": "ava-agent",
-        "agent_configured": bool(os.getenv("AVA_AGENT_URL") and os.getenv("AVA_AGENT_SERVICE_KEY")),
-        "openai_configured": bool(os.getenv("OPENAI_API_KEY")),
-        "audio_provider": "edge_tts_persian_neural",
+        **providers,
         "duration_minutes": {"min": 20, "max": 60},
-        "tts_requires_contextual_diacritics": True,
+        "tts_diacritization": "agent_supplied_or_basic_rule_based",
         "minimum_diacritic_coverage": MIN_DIACRITIC_COVERAGE,
         "persian_normalization": True,
-        "native_diacritics": True,
         "paired_scripts": True,
         "free_generation_available": True,
     }
@@ -464,19 +493,28 @@ def health():
 
 @app.get("/readiness")
 def readiness():
+    providers = _provider_status()
+    missing = []
+    if not providers["agent_configured"]:
+        missing.append("AVA_AGENT_URL / AVA_AGENT_SERVICE_KEY")
+    if not providers["openai_configured"]:
+        missing.append("OPENAI_API_KEY")
+    if not providers["elevenlabs_configured"]:
+        missing.append("ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID (Edge TTS fallback is used)")
     return {
         "service": "generation-service",
-        "mode": "full_ai",
+        **providers,
+        "status": "ready" if providers["mode"] == "full_ai" else "degraded",
         "basic_generation_available": True,
         "diacritized_script_generation_available": True,
         "free_generation_available": True,
-        "fallback_script_is_template": False,
-        "missing_optional_configuration": [],
+        "fallback_script_is_template": True,
+        "missing_optional_configuration": missing,
         "duration_minutes": {"min": 20, "max": 60},
         "notes": [
-            "Free path uses structured Persian scripts + Edge neural TTS (no API key).",
-            "When OpenAI/Agent is configured, paired diacritized scripts are preferred.",
-            "AI failures fall back to free path instead of hard-failing the product.",
+            "The local fallback is a structured template, not topic-grounded research.",
+            "Rule-based tashkeel is not equivalent to contextual Persian diacritization.",
+            "A successful health check does not guarantee that a complete audio job will succeed.",
         ],
         "version": VERSION,
     }
