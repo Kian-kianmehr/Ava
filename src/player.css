@@ -9,6 +9,8 @@
 .studio-stages li{font-size:11px;padding:6px 10px;border-radius:999px;border:1px solid #294157;color:#6f8ba2;background:#0d1a28}
 .studio-stages li.done{border-color:#00e5ff55;color:#9eebf5;background:#00e5ff12}
 
+.studio-settings-hint{margin-top:12px;font-size:12px;line-height:1.8;color:#8fb3c7;padding:10px 12px;border-radius:10px;background:#0d1a28;border:1px solid #1e3a52}
+
 .podcast-player{margin-top:22px;background:linear-gradient(160deg,#0f1d2e,#0a1522);border:1px solid #1e3a52;border-radius:18px;padding:22px;box-shadow:0 20px 50px #0005}
 .podcast-player-cover{display:flex;gap:18px;align-items:center;margin-bottom:18px}
 .podcast-player-orb{width:110px;height:110px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#1b4a62,#0b1726 70%);border:1px solid #00e5ff40;box-shadow:0 0 30px #00e5ff18;color:#00e5ff;position:relative;overflow:hidden}
