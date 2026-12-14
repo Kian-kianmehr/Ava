@@ -91,34 +91,25 @@ def db():
 
 
 def owner(auth):
+    """Resolve user identity through the token issuer; never trust a service-local JWT secret."""
     if not auth or not auth.startswith("Bearer "):
         raise HTTPException(401, "توکن ورود ارسال نشده است")
-    if SECRET:
-        try:
-            token = auth.removeprefix("Bearer ")
-            header, payload, signature = token.split(".")
-            expected = base64.urlsafe_b64encode(
-                hmac.new(SECRET.encode(), (header + "." + payload).encode(), hashlib.sha256).digest()
-            ).rstrip(b"=").decode()
-            data = json.loads(base64.urlsafe_b64decode(payload + "=" * ((4 - len(payload) % 4) % 4)))
-            if not hmac.compare_digest(signature, expected) or data.get("exp", 0) <= time.time() or not data.get("sub"):
-                raise ValueError
-            return str(data["sub"])
-        except Exception:
-            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
-    if not auth.startswith("Bearer "):
-        raise HTTPException(401, "توکن ورود ارسال نشده است")
-    request = urllib.request.Request(AUTH_URL + "/me", headers={"Authorization": auth})
+    request = urllib.request.Request(
+        AUTH_URL + "/me",
+        headers={"Authorization": auth, "Accept": "application/json"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
             result = json.loads(response.read().decode("utf-8"))
-        if not result.get("id"):
+        if not isinstance(result, dict) or not result.get("id"):
             raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
         return str(result["id"])
-    except urllib.error.HTTPError:
-        raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
-    except Exception:
-        raise HTTPException(503, "سرویس احراز هویت در دسترس نیست")
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+        raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
 
 
 def optional_owner(auth):
