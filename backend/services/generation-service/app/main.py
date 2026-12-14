@@ -79,7 +79,7 @@ def db():
 
 class JobRequest(BaseModel):
     topic: str = Field(min_length=2, max_length=1000)
-    duration_minutes: int = Field(ge=5, le=60)
+    duration_minutes: int = Field(ge=20, le=60)
     format: str = 'مستند'
     tone: str = 'هوشمند و خودمانی'
     audience: str = 'علاقه‌مندان کنجکاو'
@@ -145,8 +145,9 @@ async def script_provider(req, jid=None):
                 conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?', (20, 'استفاده از قالب ساختاریافته محلی', int(time.time()), jid))
         return local_persian_script(req)
 
+    # ~100 spoken words/min; section sizing for 20–60 min without padding
     target_words = req['duration_minutes'] * 100
-    section_count = max(4, min(10, round(target_words / 550)))
+    section_count = max(6, min(12, round(target_words / 550)))
     sections = []
     style = format_style_instruction(format_label)
 
@@ -161,12 +162,13 @@ async def script_provider(req, jid=None):
                     f'Tone: {req["tone"]}\n'
                     f'Audience: {req["audience"]}\n'
                     f'Speakers: {"two hosts" if dialogue else "one host"}\n'
+                    f'Target episode length: {req["duration_minutes"]} minutes.\n'
                     f'{style}\n\n'
                     f'STRICT RULES:\n'
                     f'- Write ONLY this section in natural spoken Persian.\n'
                     f'- Do NOT repeat previous ideas or pad with filler.\n'
                     f'- Each section must add a NEW angle or example.\n'
-                    f'- Aim for roughly 400-600 spoken words.\n'
+                    f'- Aim for roughly 450-650 spoken words.\n'
                     f'- Prefer a shorter genuine section over repetition.\n'
                 )
                 if index == 0:
@@ -358,7 +360,7 @@ async def process(jid):
             c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",
                       (str(e)[:1000], json.dumps(req, ensure_ascii=False), int(time.time()), jid))
 
-app = FastAPI(title='Ava Generation Service', version='1.3')
+app = FastAPI(title='Ava Generation Service', version='1.4')
 _worker_task = None
 
 async def durable_job_worker():
@@ -410,6 +412,7 @@ def health():
         'agent_configured': agent_configured,
         'openai_configured': openai_configured,
         'audio_provider': 'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural',
+        'duration_minutes': {'min': 20, 'max': 60},
         'settings_respected': ['duration', 'format', 'speakers', 'voice_id', 'tone'],
         'persian_normalization': True,
         'repetition_padding_removed': True
@@ -422,8 +425,10 @@ def readiness():
         'service': 'generation-service',
         'mode': 'full_ai' if status['agent_configured'] or status['openai_configured'] else 'structured_local',
         'basic_generation_available': True,
+        'duration_minutes': status['duration_minutes'],
         'settings_respected': status['settings_respected'],
         'notes': [
+            'Minimum duration is 20 minutes; maximum is 60 minutes.',
             'format/speakers/voice/tone/duration are applied in script + TTS',
             'speakers=2 or format=گفتگو or voice=fa-mixed forces dialogue + two voices',
             'No repetitive paragraph padding'
