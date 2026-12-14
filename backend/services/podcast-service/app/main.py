@@ -27,7 +27,7 @@ def db():
         "CREATE TABLE IF NOT EXISTS podcasts ("
         "id TEXT PRIMARY KEY, user_id TEXT, topic TEXT, title TEXT, duration INTEGER, "
         "format TEXT, tone TEXT, audience TEXT, speakers INTEGER, voice_id TEXT, "
-        "sources TEXT, status TEXT, script TEXT, audio_url TEXT, created_at INTEGER, "
+        "sources TEXT, status TEXT, script TEXT, tts_script TEXT, audio_url TEXT, created_at INTEGER, "
         "visibility TEXT NOT NULL DEFAULT 'private', description TEXT NOT NULL DEFAULT '', "
         "cover_url TEXT NOT NULL DEFAULT '', like_count INTEGER NOT NULL DEFAULT 0, "
         "comment_count INTEGER NOT NULL DEFAULT 0, play_count INTEGER NOT NULL DEFAULT 0)"
@@ -35,6 +35,7 @@ def db():
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(podcasts)")}
     for col, ddl in [
         ("visibility", "ALTER TABLE podcasts ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private'"),
+        ("tts_script", "ALTER TABLE podcasts ADD COLUMN tts_script TEXT"),
         ("description", "ALTER TABLE podcasts ADD COLUMN description TEXT NOT NULL DEFAULT ''"),
         ("cover_url", "ALTER TABLE podcasts ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''"),
         ("like_count", "ALTER TABLE podcasts ADD COLUMN like_count INTEGER NOT NULL DEFAULT 0"),
@@ -145,6 +146,8 @@ def ensure_profile(conn, user_id, display_name=""):
 def row_to_podcast(row):
     item = dict(row)
     item["duration_minutes"] = item.pop("duration", item.get("duration_minutes"))
+    # Keep the synthesis source private; the public transcript remains script.
+    item.pop("tts_script", None)
     return item
 
 
@@ -246,7 +249,7 @@ def get_project(podcast_id: str, authorization: str = Header(default="")):
 @app.patch("/projects/{podcast_id}")
 def patch_project(podcast_id: str, body: dict, authorization: str = Header(default="")):
     user = owner(authorization)
-    allowed = {"title", "status", "script", "audio_url", "visibility", "description", "cover_url"}
+    allowed = {"title", "status", "script", "tts_script", "audio_url", "visibility", "description", "cover_url"}
     values = {k: v for k, v in body.items() if k in allowed}
     if "visibility" in values and values["visibility"] not in {"private", "public"}:
         raise HTTPException(400, "visibility must be private or public")
