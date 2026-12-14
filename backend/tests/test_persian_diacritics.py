@@ -7,8 +7,8 @@ _SPEC = importlib.util.spec_from_file_location("ava_persian_normalize", _SERVICE
 _norm = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_norm)
 
-SAMPLE_DISPLAY = "سلام، امروز دربارهٔ زندگی و دانایی گفت‌وگو می‌کنیم. این موضوع به تجربهٔ روزانهٔ ما مربوط است."
-SAMPLE_TTS = "سَلام، اِمروز دَربارِهٔ زِندگی و دانایی گُفت‌وگو می‌کُنیم. این مَوضوع بِه تَجرِبِهٔ روزانِهٔ ما مَربوط اَست."
+SAMPLE_DISPLAY = "سلام، امروز دربارهٔ زندگی و دانایی گفت‌وگو می‌کنیم. این موضوع به تجربهٔ روزانهٔ ما مربوط است. در این قسمت تلاش می‌کنیم مفهوم را روشن‌تر و دقیق‌تر بررسی کنیم."
+SAMPLE_TTS = "سَلام، اِمروز دَربارِهٔ زِندگی و دانایی گُفت‌وگو می‌کُنیم. این مَوضوع بِه تَجرِبِهٔ روزانِهٔ ما مَربوط اَست. دَر این قِسمَت تَلاش می‌کُنیم مَفهوم را روشَن‌تَر و دَقیق‌تَر بَررَسی کُنیم."
 
 def test_tts_normalization_preserves_contextual_diacritics():
     normalized = _norm.normalize_tts_script(SAMPLE_TTS)
