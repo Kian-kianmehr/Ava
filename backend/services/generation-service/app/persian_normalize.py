@@ -65,7 +65,7 @@ def diacritic_coverage(text:str)->float:
  words=[w for w in words if any(ch.isalpha() for ch in w)]
  if not words:return 0.0
  return sum(any(ch in _TASHKEEL for ch in w) for w in words)/len(words)
-def validate_script_pair(display_script:str,tts_script:str,min_coverage:float=0.30)->dict:
+def validate_script_pair(display_script:str,tts_script:str,min_coverage:float=0.55)->dict:
  if not isinstance(display_script,str) or len(display_script.strip())<100:raise ValueError("display_script is missing or too short")
  if not isinstance(tts_script,str) or len(tts_script.strip())<100:raise ValueError("tts_script is missing or too short")
  if not has_persian_diacritics(tts_script):raise ValueError("tts_script contains no Persian diacritics")
