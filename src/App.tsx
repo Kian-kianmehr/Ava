@@ -19,7 +19,7 @@ export default function App() {
   const [audioUrl, setAudioUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [duration, setDuration] = useState(10);
+  const [duration, setDuration] = useState(20);
   const [format, setFormat] = useState("مستند");
   const [speakers, setSpeakers] = useState(1);
   const [voice, setVoice] = useState("fa-default");
@@ -27,8 +27,6 @@ export default function App() {
 
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
-    // Keep polling after a transient fetch failure. A one-shot timeout stopped
-    // tracking permanently when a single request failed while the job was active.
     let active = true;
     const poll = async () => {
       try {
@@ -71,7 +69,6 @@ export default function App() {
         visibility: "private" as const,
         sources: []
       };
-      // Create a short-lived, private guest identity automatically so the user can generate without signup.
       await api.guestSession();
       const project = await api.createPodcast(input);
       setJob(await api.createJob(input, project.id));
@@ -94,7 +91,7 @@ export default function App() {
           <textarea id="topic" className="studio-topic" value={topic} onChange={e=>setTopic(e.target.value)} placeholder="مثلاً: یک روایت علمی جذاب درباره اینکه سیاه‌چاله‌ها چطور شکل می‌گیرند و چه چیزی درون آن‌هاست..." required minLength={8} maxLength={4000} rows={5}/>
           <div className="studio-suggestions">{examples.map(s=><button type="button" key={s} onClick={()=>setTopic(s)}>{s}<Sparkles size={12}/></button>)}</div>
           <details className="studio-script studio-settings"><summary>تنظیمات حرفه‌ای پادکست</summary><div className="studio-settings-grid">
-            <label>مدت زمان <select value={duration} onChange={e=>setDuration(Number(e.target.value))}>{[5,10,15,20,30,40,50,60].map(n=><option key={n} value={n}>{n} دقیقه</option>)}</select></label>
+            <label>مدت زمان <select value={duration} onChange={e=>setDuration(Number(e.target.value))}>{[20,30,40,50,60].map(n=><option key={n} value={n}>{n} دقیقه</option>)}</select></label>
             <label>نوع روایت <select value={format} onChange={e=>setFormat(e.target.value)}><option value="مستند">مستند و روایی</option><option value="گفتگو">گفت‌وگوی دو نفره</option><option value="آموزشی">آموزشی و تحلیلی</option><option value="داستانی">داستانی</option></select></label>
             <label>تعداد گوینده <select value={speakers} onChange={e=>setSpeakers(Number(e.target.value))}><option value={1}>یک گوینده</option><option value={2}>دو گوینده / گفتگو</option></select></label>
             <label>پروفایل صدا <select value={voice} onChange={e=>setVoice(e.target.value)}><option value="fa-default">صدای فارسی پیش‌فرض</option><option value="fa-female">صدای زن فارسی</option><option value="fa-male">صدای مرد فارسی</option><option value="fa-mixed">دو صدای متفاوت زن و مرد (برای گفت‌وگو)</option></select></label>
