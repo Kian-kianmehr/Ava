@@ -1,158 +1,103 @@
-"""
-Persian text normalization for AVA TTS pipeline.
-
-Most Persian TTS engines (Edge neural, gTTS) do NOT reliably use Arabic
-vowel diacritics. Heavy tashkeel often hurts more than it helps.
-We improve pronunciation via: number expansion, loanword hints, pauses,
-half-spaces, and slower TTS rate in the audio layer.
-"""
-
+"""Persian normalization with preservation and validation of native tashkeel."""
 from __future__ import annotations
-
 import re
+from difflib import SequenceMatcher
 
-_ARABIC_TO_PERSIAN = str.maketrans({
-    "ك": "ک",
-    "ي": "ی",
-    "ى": "ی",
-    "ة": "ه",
-    "ؤ": "و",
-    "إ": "ا",
-    "أ": "ا",
-    "ۀ": "ه",
-})
-
+_ARABIC_TO_PERSIAN = str.maketrans({"ك":"ک","ي":"ی","ى":"ی","ة":"ه","ؤ":"و","إ":"ا","أ":"ا","ۀ":"ه"})
+DIACRITICS_RE = re.compile(r"[\u064B-\u0652\u0670]")
+PERSIAN_RE = re.compile(r"[\u0600-\u06FF]")
+_TASHKEEL = set("\u064b\u064c\u064d\u064e\u064f\u0650\u0651\u0652\u0670")
 _HALF_SPACE_PATTERNS = [
-    (r"می\s+([\u0600-\u06FF]+)", r"می‌\1"),
-    (r"نمی\s+([\u0600-\u06FF]+)", r"نمی‌\1"),
-    (r"(?<!\u200c)ها\b", "‌ها"),
-    (r"(?<!\u200c)های\b", "‌های"),
-    (r"(?<!\u200c)تر\b", "‌تر"),
-    (r"(?<!\u200c)ترین\b", "‌ترین"),
-]
-
-_ONES = ["", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه"]
-_TEENS = ["ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"]
-_TENS = ["", "ده", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"]
-_HUNDREDS = ["", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"]
-
-
-def _three_digits(n: int) -> str:
-    if n == 0:
-        return ""
-    h, r = divmod(n, 100)
-    t, o = divmod(r, 10)
-    parts = []
-    if h:
-        parts.append(_HUNDREDS[h])
-    if t == 1:
-        parts.append(_TEENS[o])
-    else:
-        if t:
-            parts.append(_TENS[t])
-        if o:
-            parts.append(_ONES[o])
-    return " و ".join([p for p in parts if p])
-
-
-def number_to_persian_words(n: int) -> str:
-    if n < 0:
-        return "منفی " + number_to_persian_words(-n)
-    if n == 0:
-        return "صفر"
-    if n > 999_999_999:
-        return str(n)
-    parts = []
-    millions, rest = divmod(n, 1_000_000)
-    thousands, ones = divmod(rest, 1000)
-    if millions:
-        parts.append(_three_digits(millions) + " میلیون")
-    if thousands:
-        parts.append(_three_digits(thousands) + " هزار")
-    if ones:
-        parts.append(_three_digits(ones))
-    return " و ".join(parts)
-
-
-def expand_numbers(text: str) -> str:
-    def repl(m: re.Match) -> str:
-        raw = m.group(0)
-        try:
-            val = int(raw)
-        except ValueError:
-            return raw
-        if len(raw) > 6:
-            return raw
-        return number_to_persian_words(val)
-
-    return re.sub(r"(?<![\w\u0600-\u06FF])\d{1,6}(?![\w\u0600-\u06FF])", repl, text)
-
-
-_PRONUNCIATION_HINTS = [
-    (r"\bAI\b", "ای آی"),
-    (r"\bAPI\b", "ای پی آی"),
-    (r"\bURL\b", "یو آر ال"),
-    (r"\bGPS\b", "جی پی اس"),
-    (r"\bCPU\b", "سی پی یو"),
-    (r"\bGPT\b", "جی پی تی"),
-]
-
-
-def pronunciation_hints(text: str) -> str:
-    for pattern, repl in _PRONUNCIATION_HINTS:
-        text = re.sub(pattern, repl, text)
-    return text
-
-
-def normalize_persian(text: str) -> str:
-    if not text:
-        return text
-    text = text.translate(_ARABIC_TO_PERSIAN)
-    text = re.sub(r"[\u064B-\u0652\u0670]", "", text)
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    for pattern, repl in _HALF_SPACE_PATTERNS:
-        text = re.sub(pattern, repl, text)
-    text = expand_numbers(text)
-    text = pronunciation_hints(text)
-    text = re.sub(r"([.!?\u061f\u060c\u061b:])([^\s\n])", r"\1 \2", text)
-    text = re.sub(r" {2,}", " ", text)
-    return text.strip()
-
-
-def prepare_for_tts(text: str, max_chunk_chars: int = 900) -> list[str]:
-    text = normalize_persian(text)
-    if len(text) <= max_chunk_chars:
-        return [text]
-    sentences = re.split(r"(?<=[.!?\u061f])\s+", text)
-    chunks: list[str] = []
-    current = ""
-    for sent in sentences:
-        if not sent.strip():
-            continue
-        if len(current) + len(sent) + 1 <= max_chunk_chars:
-            current = (current + " " + sent).strip()
-        else:
-            if current:
-                chunks.append(current)
-            if len(sent) > max_chunk_chars:
-                words = sent.split()
-                buf = ""
-                for w in words:
-                    if len(buf) + len(w) + 1 > max_chunk_chars:
-                        if buf:
-                            chunks.append(buf)
-                        buf = w
-                    else:
-                        buf = (buf + " " + w).strip()
-                current = buf
-            else:
-                current = sent
-    if current:
-        chunks.append(current)
-    return chunks or [text]
-
-
-def estimate_duration_minutes(script: str, wpm: int = 130) -> float:
-    words = len((script or "").split())
-    return words / max(80, wpm)
+ (r"می\s+([\u0600-\u06FF]+)",r"می‌\1"), (r"نمی\s+([\u0600-\u06FF]+)",r"نمی‌\1"),
+ (r"(?<!\u200c)ها\b","‌ها"), (r"(?<!\u200c)های\b","‌های"),
+ (r"(?<!\u200c)تر\b","‌تر"), (r"(?<!\u200c)ترین\b","‌ترین")]
+_ONES=["","یک","دو","سه","چهار","پنج","شش","هفت","هشت","نه"]
+_TEENS=["ده","یازده","دوازده","سیزده","چهارده","پانزده","شانزده","هفده","هجده","نوزده"]
+_TENS=["","ده","بیست","سی","چهل","پنجاه","شصت","هفتاد","هشتاد","نود"]
+_HUNDREDS=["","صد","دویست","سیصد","چهارصد","پانصد","ششصد","هفتصد","هشتصد","نهصد"]
+def _three_digits(n:int)->str:
+ if not n:return ""
+ h,r=divmod(n,100);t,o=divmod(r,10);parts=[]
+ if h:parts.append(_HUNDREDS[h])
+ if t==1:parts.append(_TEENS[o])
+ else:
+  if t:parts.append(_TENS[t])
+  if o:parts.append(_ONES[o])
+ return " و ".join(p for p in parts if p)
+def number_to_persian_words(n:int)->str:
+ if n<0:return "منفی "+number_to_persian_words(-n)
+ if n==0:return "صفر"
+ if n>999_999_999:return str(n)
+ m,rest=divmod(n,1_000_000);th,ones=divmod(rest,1000);parts=[]
+ if m:parts.append(_three_digits(m)+" میلیون")
+ if th:parts.append(_three_digits(th)+" هزار")
+ if ones:parts.append(_three_digits(ones))
+ return " و ".join(parts)
+def expand_numbers(text:str)->str:
+ def repl(m):
+  raw=m.group(0)
+  return number_to_persian_words(int(raw)) if len(raw)<=6 else raw
+ return re.sub(r"(?<![\w\u0600-\u06FF])\d{1,6}(?![\w\u0600-\u06FF])",repl,text)
+_PRONUNCIATION_HINTS=[(r"\bAI\b","ای آی"),(r"\bAPI\b","ای پی آی"),(r"\bURL\b","یو آر ال"),(r"\bGPS\b","جی پی اس"),(r"\bCPU\b","سی پی یو"),(r"\bGPT\b","جی پی تی")]
+def _base_normalize(text:str)->str:
+ text=text.translate(_ARABIC_TO_PERSIAN)
+ text=re.sub(r"[ \t]+"," ",text);text=re.sub(r"\n{3,}","\n\n",text)
+ for pattern,repl in _HALF_SPACE_PATTERNS:text=re.sub(pattern,repl,text)
+ text=re.sub(r"([.!?\u061f\u060c\u061b:])([^\s\n])",r"\1 \2",text)
+ return re.sub(r" {2,}"," ",text).strip()
+def normalize_persian(text:str)->str:
+ """Normalize Persian typography but NEVER strip vowel marks."""
+ return _base_normalize(text or "")
+def normalize_display_script(text:str)->str:
+ """Create readable transcript with tashkeel removed, without changing words."""
+ return DIACRITICS_RE.sub("",_base_normalize(text or ""))
+def normalize_tts_script(text:str)->str:
+ """Normalize TTS text while preserving all LLM-authored diacritics."""
+ if not text:return text
+ text=_base_normalize(text)
+ text=expand_numbers(text)
+ for pattern,repl in _PRONUNCIATION_HINTS:text=re.sub(pattern,repl,text)
+ return text
+def has_persian_diacritics(text:str)->bool:
+ return bool(text and DIACRITICS_RE.search(text))
+def diacritic_coverage(text:str)->float:
+ words=re.findall(r"[\u0600-\u06FF]+",text or "")
+ words=[w for w in words if any(ch.isalpha() for ch in w)]
+ if not words:return 0.0
+ return sum(any(ch in _TASHKEEL for ch in w) for w in words)/len(words)
+def validate_script_pair(display_script:str,tts_script:str,min_coverage:float=0.30)->dict:
+ if not isinstance(display_script,str) or len(display_script.strip())<100:raise ValueError("display_script is missing or too short")
+ if not isinstance(tts_script,str) or len(tts_script.strip())<100:raise ValueError("tts_script is missing or too short")
+ if not has_persian_diacritics(tts_script):raise ValueError("tts_script contains no Persian diacritics")
+ coverage=diacritic_coverage(tts_script)
+ if coverage<min_coverage:raise ValueError(f"tts_script diacritic coverage too low: {coverage:.1%}")
+ # Compare normalized text with punctuation/spacing ignored; tolerate orthographic marks only.
+ def compact(s):
+  s=DIACRITICS_RE.sub("",s).translate(_ARABIC_TO_PERSIAN)
+  return re.sub(r"[^\u0600-\u06FF\w]","",s).casefold()
+ a,b=compact(display_script),compact(tts_script)
+ similarity=SequenceMatcher(None,a,b).ratio()
+ if similarity<0.985:raise ValueError(f"display_script and tts_script content mismatch ({similarity:.1%})")
+ return {"diacritic_coverage":coverage,"content_similarity":similarity}
+def prepare_for_tts(text:str,max_chunk_chars:int=900)->list[str]:
+ text=normalize_tts_script(text)
+ if len(text)<=max_chunk_chars:return [text]
+ sentences=re.split(r"(?<=[.!?\u061f])\s+",text);chunks=[];current=""
+ for sent in sentences:
+  if not sent.strip():continue
+  if len(current)+len(sent)+1<=max_chunk_chars:current=(current+" "+sent).strip()
+  else:
+   if current:chunks.append(current)
+   if len(sent)>max_chunk_chars:
+    buf=""
+    for word in sent.split():
+     if len(buf)+len(word)+1>max_chunk_chars:
+      if buf:chunks.append(buf)
+      buf=word
+     else:buf=(buf+" "+word).strip()
+    current=buf
+   else:current=sent
+ if current:chunks.append(current)
+ return chunks or [text]
+def estimate_duration_minutes(script:str,wpm:int=130)->float:
+ return len((script or "").split())/max(80,wpm)
