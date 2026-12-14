@@ -17,6 +17,14 @@ _NORM_SPEC.loader.exec_module(_NORM)
 normalize_persian = _NORM.normalize_persian
 prepare_for_tts = _NORM.prepare_for_tts
 
+_SET_SPEC = importlib.util.spec_from_file_location('ava_settings_logic', Path(__file__).with_name('settings_logic.py'))
+_SET = importlib.util.module_from_spec(_SET_SPEC)
+_SET_SPEC.loader.exec_module(_SET)
+wants_dialogue = _SET.wants_dialogue
+normalize_format = _SET.normalize_format
+edge_voice_for = _SET.edge_voice_for
+format_style_instruction = _SET.format_style_instruction
+
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -84,13 +92,15 @@ async def script_provider(req, jid=None):
     agent_url = os.getenv('AVA_AGENT_URL', '').rstrip('/')
     service_key = os.getenv('AVA_AGENT_SERVICE_KEY', '')
     agent_error = None
+    dialogue = wants_dialogue(req)
+    format_label = normalize_format(req.get('format', 'مستند'))
 
     if agent_url and service_key:
         try:
             payload = {
                 'topic': req['topic'],
                 'duration_minutes': req['duration_minutes'],
-                'format': 'dialogue' if req['speakers'] > 1 or req.get('format') in ('گفتگو', 'گفت‌وگو', 'dialogue') else req.get('format', 'single_host'),
+                'format': 'dialogue' if dialogue else format_label,
                 'audience': req['audience'],
                 'tone': req['tone'],
                 'research': True,
@@ -135,12 +145,10 @@ async def script_provider(req, jid=None):
                 conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?', (20, 'استفاده از قالب ساختاریافته محلی', int(time.time()), jid))
         return local_persian_script(req)
 
-    # Prefer quality over forced length. Aim for dense content, not padded length.
     target_words = req['duration_minutes'] * 100
     section_count = max(4, min(10, round(target_words / 550)))
     sections = []
-    format_label = req.get('format', 'مستند')
-    dialogue = req.get('speakers', 1) > 1 or format_label in ('گفتگو', 'گفت‌وگو', 'dialogue')
+    style = format_style_instruction(format_label)
 
     try:
         async with httpx.AsyncClient(timeout=240) as client:
@@ -151,34 +159,33 @@ async def script_provider(req, jid=None):
                     f'Topic: {req["topic"]}\n'
                     f'Format: {format_label}\n'
                     f'Tone: {req["tone"]}\n'
-                    f'Audience: {req["audience"]}\n\n'
+                    f'Audience: {req["audience"]}\n'
+                    f'Speakers: {"two hosts" if dialogue else "one host"}\n'
+                    f'{style}\n\n'
                     f'STRICT RULES:\n'
                     f'- Write ONLY this section in natural spoken Persian.\n'
-                    f'- Do NOT repeat any previous ideas, sentences, or paragraphs.\n'
-                    f'- Do NOT pad with filler or restate the same point in different words.\n'
-                    f'- Each section must introduce a NEW angle, example, or insight.\n'
-                    f'- Aim for roughly 450-650 spoken words for this section.\n'
-                    f'- If you cannot produce genuine new content, write a shorter high-quality section instead of repeating.\n'
+                    f'- Do NOT repeat previous ideas or pad with filler.\n'
+                    f'- Each section must add a NEW angle or example.\n'
+                    f'- Aim for roughly 400-600 spoken words.\n'
+                    f'- Prefer a shorter genuine section over repetition.\n'
                 )
                 if index == 0:
-                    prompt += '- Open with a strong hook and introduce the topic clearly.\n'
+                    prompt += '- Open with a strong hook and introduce the topic.\n'
                 else:
-                    prompt += '- Continue naturally from previous sections. Do not restart or re-introduce the topic.\n'
+                    prompt += '- Continue naturally; do not restart the intro.\n'
 
                 if dialogue:
                     prompt += (
-                        '- Write a natural two-host conversation.\n'
-                        '- Label turns clearly with «مجری اول:» and «مجری دوم:».\n'
-                        '- Both hosts must contribute meaningful content and react to each other.\n'
-                        '- Avoid mechanical alternation of the same idea.\n'
+                        '- Natural two-host conversation.\n'
+                        '- Label turns with «مجری اول:» and «مجری دوم:».\n'
+                        '- Both hosts contribute and react; no mechanical alternation.\n'
                     )
                 else:
-                    prompt += '- Write coherent single-host narration. No speaker labels.\n'
+                    prompt += '- Single-host narration only. No speaker labels.\n'
 
-                prompt += f'Source notes: {req.get("sources", [])}\nReturn only the Persian text of this section.'
-
+                prompt += 'Return only the Persian text of this section.'
                 if agent_error:
-                    prompt += '\nNote: research agent was unavailable. Do not invent citations. Mark uncertainty when needed.'
+                    prompt += '\nResearch agent unavailable; do not invent citations.'
 
                 response = await client.post(
                     'https://api.openai.com/v1/chat/completions',
@@ -203,10 +210,7 @@ async def script_provider(req, jid=None):
                              f'در حال نوشتن بخش {index + 1} از {section_count}',
                              int(time.time()), jid)
                         )
-
-        script = '\n\n'.join(sections)
-        # Accept shorter high-quality scripts rather than forcing length with repetition.
-        return script
+        return '\n\n'.join(sections)
     except Exception:
         if jid:
             with db() as conn:
@@ -214,15 +218,14 @@ async def script_provider(req, jid=None):
                              (25, 'سرویس هوش مصنوعی موقتاً در دسترس نبود؛ استفاده از قالب ساختاریافته', int(time.time()), jid))
         return local_persian_script(req)
 
-def audio_segments(script, mixed=False):
-    """Split script into speaker-aware segments, then normalize for TTS."""
+def audio_segments(script, dialogue=False):
     segments = []
     current_speaker = 1
     current = ''
     for line in script.splitlines():
         speaker = current_speaker
         text = line.strip()
-        if mixed:
+        if dialogue:
             match = re.match(r'^(?:مجری|گوینده|Speaker)\s*(اول|دوم|1|2)\s*[:：-]\s*(.*)$', text, re.I)
             if match:
                 speaker = 2 if match.group(1) in ('دوم', '2') else 1
@@ -240,27 +243,36 @@ def audio_segments(script, mixed=False):
     if current:
         segments.append((current, current_speaker))
 
-    # Apply Persian normalization to every segment
     normalized = []
     for text, sp in (segments or [(script, 1)]):
         for chunk in prepare_for_tts(text, max_chunk_chars=2200):
             normalized.append((chunk, sp))
     return normalized
 
-async def audio_provider(script, voice_id, jid=None):
+async def audio_provider(script, req, jid=None):
+    voice_id = req.get('voice_id') or 'fa-default'
+    dialogue = wants_dialogue(req)
     key = os.getenv('ELEVENLABS_API_KEY')
-    mixed = voice_id == 'fa-mixed'
     female_voice = os.getenv('ELEVENLABS_VOICE_ID')
     male_voice = os.getenv('ELEVENLABS_MALE_VOICE_ID')
-    use_eleven = bool(key and (male_voice and female_voice if mixed else male_voice if voice_id == 'fa-male' else female_voice))
+    use_eleven = bool(key and (
+        (dialogue and male_voice and female_voice)
+        or (voice_id == 'fa-male' and male_voice)
+        or (voice_id != 'fa-male' and female_voice)
+    ))
 
-    segments = audio_segments(script, mixed)
+    segments = audio_segments(script, dialogue=dialogue)
     output = []
 
     if use_eleven:
         async with httpx.AsyncClient(timeout=600) as client:
             for index, (chunk, speaker) in enumerate(segments):
-                voice = (male_voice if speaker == 2 else female_voice) if mixed else (male_voice if voice_id == 'fa-male' else female_voice)
+                if dialogue or voice_id == 'fa-mixed':
+                    voice = male_voice if speaker == 2 else female_voice
+                elif voice_id == 'fa-male':
+                    voice = male_voice
+                else:
+                    voice = female_voice
                 if jid:
                     with db() as conn:
                         conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',
@@ -285,9 +297,8 @@ async def audio_provider(script, voice_id, jid=None):
             raise RuntimeError('ElevenLabs returned an empty audio file')
         return audio
 
-    # Edge TTS Persian neural voices
     for index, (chunk, speaker) in enumerate(segments):
-        neural_voice = 'fa-IR-FaridNeural' if (voice_id == 'fa-male' or mixed and speaker == 2) else 'fa-IR-DilaraNeural'
+        neural_voice = edge_voice_for(speaker, voice_id, dialogue)
         if jid:
             with db() as conn:
                 conn.execute('UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?',
@@ -318,14 +329,13 @@ async def process(jid):
     req = json.loads(row['request'])
     try:
         script = await script_provider(req, jid)
-        # Final normalization pass on the complete script for storage
         script = normalize_persian(script)
         with db() as c:
             c.execute('UPDATE jobs SET progress=50,message=?,script=?,updated_at=? WHERE id=?',
                       ('متن آماده شد؛ در حال آماده‌سازی تلفظ فارسی و تولید صوت', script, int(time.time()), jid))
         if cancelled(jid):
             return
-        audio = await audio_provider(script, req['voice_id'], jid)
+        audio = await audio_provider(script, req, jid)
         if cancelled(jid):
             return
         file = AUDIO_DIR / (jid + '.mp3')
@@ -348,7 +358,7 @@ async def process(jid):
             c.execute("UPDATE jobs SET status='failed',progress=0,message='تولید پادکست ناموفق بود',error=?,request=?,updated_at=? WHERE id=?",
                       (str(e)[:1000], json.dumps(req, ensure_ascii=False), int(time.time()), jid))
 
-app = FastAPI(title='Ava Generation Service', version='1.2')
+app = FastAPI(title='Ava Generation Service', version='1.3')
 _worker_task = None
 
 async def durable_job_worker():
@@ -393,17 +403,14 @@ def health():
     agent_configured = bool(os.getenv('AVA_AGENT_URL') and os.getenv('AVA_AGENT_SERVICE_KEY'))
     openai_configured = bool(os.getenv('OPENAI_API_KEY'))
     elevenlabs_configured = bool(os.getenv('ELEVENLABS_API_KEY') and (os.getenv('ELEVENLABS_VOICE_ID') or os.getenv('ELEVENLABS_MALE_VOICE_ID')))
-    research_configured = bool(os.getenv('TAVILY_API_KEY'))
     return {
         'service': 'generation-service',
         'status': 'ok',
         'script_provider': 'ava-agent' if agent_configured else 'openai' if openai_configured else 'structured_local_template',
         'agent_configured': agent_configured,
         'openai_configured': openai_configured,
-        'research_configured': research_configured,
         'audio_provider': 'elevenlabs' if elevenlabs_configured else 'edge_tts_persian_neural',
-        'elevenlabs_configured': elevenlabs_configured,
-        'provider_connected': agent_configured or openai_configured,
+        'settings_respected': ['duration', 'format', 'speakers', 'voice_id', 'tone'],
         'persian_normalization': True,
         'repetition_padding_removed': True
     }
@@ -411,28 +418,15 @@ def health():
 @app.get('/readiness')
 def readiness():
     status = health()
-    required = []
-    if not status['agent_configured'] and not status['openai_configured']:
-        required.append('OPENAI_API_KEY (AI script generation)')
-    if not status['research_configured']:
-        required.append('TAVILY_API_KEY (live web research)')
-    if not status['elevenlabs_configured']:
-        required.append('ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID (premium audio; Persian Edge TTS fallback is available)')
     return {
         'service': 'generation-service',
         'mode': 'full_ai' if status['agent_configured'] or status['openai_configured'] else 'structured_local',
         'basic_generation_available': True,
-        'agent_configured': status['agent_configured'],
-        'openai_configured': status['openai_configured'],
-        'research_configured': status['research_configured'],
-        'elevenlabs_configured': status['elevenlabs_configured'],
-        'fallback_script_is_template': not status['agent_configured'] and not status['openai_configured'],
-        'missing_optional_configuration': required,
+        'settings_respected': status['settings_respected'],
         'notes': [
-            'Repetitive paragraph padding has been removed.',
-            'Local fallback now produces structured non-repeating sections.',
-            'Persian text is normalized before TTS.',
-            'Prefer shorter coherent episodes over artificial length.'
+            'format/speakers/voice/tone/duration are applied in script + TTS',
+            'speakers=2 or format=گفتگو or voice=fa-mixed forces dialogue + two voices',
+            'No repetitive paragraph padding'
         ]
     }
 
