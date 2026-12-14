@@ -27,9 +27,21 @@ export default function App() {
 
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
-    const timer = window.setTimeout(() => api.job(job.id).then(setJob).catch(e => setError(e.message)), 2500);
-    return () => window.clearTimeout(timer);
-  }, [job]);
+    // Keep polling after a transient fetch failure. A one-shot timeout stopped
+    // tracking permanently when a single request failed while the job was active.
+    let active = true;
+    const poll = async () => {
+      try {
+        const latest = await api.job(job.id);
+        if (active) setJob(latest);
+      } catch (e) {
+        if (active) setError(e instanceof Error ? "ارتباط موقت با وضعیت تولید قطع شد؛ پیگیری ادامه دارد. " + e.message : "ارتباط موقت با وضعیت تولید قطع شد؛ پیگیری ادامه دارد.");
+      }
+    };
+    const timer = window.setInterval(poll, 2500);
+    void poll();
+    return () => { active = false; window.clearInterval(timer); };
+  }, [job?.id, job?.status]);
 
   useEffect(() => {
     if (job?.status !== "completed" || !job.audio_url) return;
