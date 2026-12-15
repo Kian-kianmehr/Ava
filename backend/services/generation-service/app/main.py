@@ -1,11 +1,13 @@
-"""AVA Generation Service — full AI path + free local fallback (v1.9.4).
+"""AVA Generation Service — full AI path + free local fallback (v1.9.3).
 Keeps OpenAI / Ava-Agent / ElevenLabs when configured.
 Free path: local_persian_script + basic tashkeel + Edge TTS (or gTTS).
-Temporary generation only: jobs and audio expire via JOB_TTL_SECONDS.
 """
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -71,6 +73,7 @@ JOB_TTL_SECONDS = int(os.getenv("JOB_TTL_SECONDS", str(4 * 3600)))
 
 
 def user_id(auth: str) -> str:
+    """Ask the issuer to validate user JWTs; service-local secrets must not diverge."""
     return auth_service_user_id(auth)
 
 
@@ -117,34 +120,34 @@ def db():
 
 
 def cleanup_expired_jobs() -> int:
-    """Delete job rows and audio files older than JOB_TTL_SECONDS. Active jobs are kept."""
+    """Remove completed/failed jobs and their audio after the configured TTL."""
     cutoff = int(time.time()) - JOB_TTL_SECONDS
     removed = 0
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, audio_file, status FROM jobs WHERE updated_at < ? AND status NOT IN (?, ?)",
+            "SELECT id, audio_file FROM jobs WHERE updated_at < ? AND status NOT IN (?, ?)",
             (cutoff, "queued", "processing"),
         ).fetchall()
         for row in rows:
-            path = row["audio_file"]
-            if path:
+            audio_file = row["audio_file"]
+            if audio_file:
                 try:
-                    p = Path(path)
-                    if p.exists():
-                        p.unlink()
+                    path = Path(audio_file)
+                    if path.exists():
+                        path.unlink()
                 except OSError:
                     pass
             conn.execute("DELETE FROM jobs WHERE id=?", (row["id"],))
             removed += 1
-        try:
-            for mp3 in AUDIO_DIR.glob("*.mp3"):
-                try:
-                    if mp3.stat().st_mtime < cutoff:
-                        mp3.unlink()
-                except OSError:
-                    pass
-        except OSError:
-            pass
+    try:
+        for audio_file in AUDIO_DIR.glob("*.mp3"):
+            try:
+                if audio_file.stat().st_mtime < cutoff:
+                    audio_file.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
     return removed
 
 
@@ -157,7 +160,6 @@ class JobRequest(BaseModel):
     speakers: int = Field(default=1, ge=1, le=3)
     voice_id: str = "fa-default"
     sources: list[str] = []
-    podcast_id: str | None = None
 
 
 def _build_free_paired(display: str) -> tuple[str, str]:
@@ -168,8 +170,8 @@ def _build_free_paired(display: str) -> tuple[str, str]:
     tts_n = normalize_tts_script(apply_basic_tashkeel(display_n))
     return display_n, tts_n
 
-
 def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
+    """Reject placeholder/filler scripts before any audio is synthesized."""
     problems: list[str] = []
     text = (script or "").strip()
     words = re.findall(r"[\w\u200c]+", text, flags=re.UNICODE)
@@ -190,3 +192,455 @@ def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
     if len(normalized) != len(set(normalized)):
         problems.append("duplicate paragraphs detected")
     return problems
+
+
+async def script_provider(req: dict, jid: str | None = None) -> dict:
+    agent_url = os.getenv("AVA_AGENT_URL", "").rstrip("/")
+    service_key = os.getenv("AVA_AGENT_SERVICE_KEY", "")
+    agent_error = None
+    dialogue = wants_dialogue(req)
+    format_label = normalize_format(req.get("format", "مستند"))
+
+    if agent_url and service_key:
+        try:
+            payload = {
+                "topic": req["topic"],
+                "duration_minutes": req["duration_minutes"],
+                "format": "dialogue" if dialogue else format_label,
+                "audience": req["audience"],
+                "tone": req["tone"],
+                "research": True,
+                "generate_audio": False,
+                "source_text": "\n".join(req.get("sources", [])),
+            }
+            headers = {"X-Service-Key": service_key}
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=5)) as client:
+                response = await client.post(agent_url + "/v1/jobs", json=payload, headers=headers)
+                response.raise_for_status()
+                job = response.json()
+                job_id = job.get("job_id")
+                if not job_id:
+                    raise RuntimeError("Ava Agent returned an invalid job response")
+                deadline = time.monotonic() + 900
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(2)
+                    status_response = await client.get(agent_url + "/v1/jobs/" + job_id, headers=headers)
+                    status_response.raise_for_status()
+                    status = status_response.json()
+                    state = status.get("state")
+                    if state == "failed":
+                        raise RuntimeError("Ava Agent failed: " + str(status.get("error") or status.get("message") or "unknown"))
+                    if state == "cancelled":
+                        raise RuntimeError("Ava Agent job was cancelled")
+                    if state == "completed":
+                        result_response = await client.get(agent_url + "/v1/jobs/" + job_id + "/result", headers=headers)
+                        result_response.raise_for_status()
+                        result = result_response.json()
+                        script = result.get("script") or result.get("tts_script")
+                        if not isinstance(script, str) or len(script.strip()) < 200:
+                            raise RuntimeError("Ava Agent completed without a valid podcast script")
+                        if result.get("tts_script") and result.get("display_script"):
+                            return {"display_script": result["display_script"], "tts_script": result["tts_script"], "source": "ava-agent"}
+                        issues = validate_generated_script(script, int(req["duration_minutes"]))
+                        if issues:
+                            raise RuntimeError("Ava Agent script failed quality checks: " + "; ".join(issues))
+                        d, t = _build_free_paired(script)
+                        return {"display_script": d, "tts_script": t, "source": "ava-agent"}
+                raise RuntimeError("Ava Agent job timed out after 15 minutes")
+        except Exception as exc:
+            agent_error = str(exc)[:300]
+
+    key = os.getenv("OPENAI_API_KEY")
+    if key:
+        target_words = req["duration_minutes"] * 100
+        section_count = max(6, min(12, round(target_words / 550)))
+        sections: list[str] = []
+        style = format_style_instruction(format_label)
+        try:
+            async with httpx.AsyncClient(timeout=240) as client:
+                for index in range(section_count):
+                    prompt = (
+                        f"You are writing a high-quality Persian podcast script.\n"
+                        f"Section {index + 1} of {section_count}.\n"
+                        f"Topic: {req['topic']}\n"
+                        f"Format: {format_label}\n"
+                        f"Tone: {req['tone']}\n"
+                        f"Audience: {req['audience']}\n"
+                        f"Speakers: {'two hosts' if dialogue else 'one host'}\n"
+                        f"Target episode length: {req['duration_minutes']} minutes.\n"
+                        f"{style}\n\n"
+                        f"STRICT RULES:\n"
+                        f"- Write ONLY this section in natural spoken Persian.\n"
+                        f"- Do NOT repeat previous ideas or pad with filler.\n"
+                        f"- Each section must add a NEW angle or example.\n"
+                        f"- Aim for roughly 450-650 spoken words.\n"
+                        f"- Prefer a shorter genuine section over repetition.\n"
+                    )
+                    if index == 0:
+                        prompt += "- Open with a strong hook and introduce the topic.\n"
+                    else:
+                        prompt += "- Continue naturally; do not restart the intro.\n"
+                    if dialogue:
+                        prompt += (
+                            "- Natural two-host conversation.\n"
+                            "- Label turns with «مجری اول:» and «مجری دوم:».\n"
+                            "- Both hosts contribute and react; no mechanical alternation.\n"
+                        )
+                    else:
+                        prompt += "- Single-host narration only. No speaker labels.\n"
+                    prompt += "Return only the Persian text of this section."
+                    if agent_error:
+                        prompt += "\nResearch agent unavailable; do not invent citations."
+                    response = await client.post(
+                        "https://api.openai.com/v1/chat/completions",
+                        headers={"Authorization": "Bearer " + key},
+                        json={
+                            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.7,
+                            "max_tokens": 3200,
+                        },
+                    )
+                    response.raise_for_status()
+                    section = response.json()["choices"][0]["message"]["content"]
+                    if not isinstance(section, str) or len(section.strip()) < 200:
+                        raise RuntimeError("AI provider returned an empty or too-short script section")
+                    sections.append(section.strip())
+                    if jid:
+                        with db() as conn:
+                            conn.execute(
+                                "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
+                                (5 + int(35 * (index + 1) / section_count), f"در حال نوشتن بخش {index + 1} از {section_count}", int(time.time()), jid),
+                            )
+            raw = "\n\n".join(sections)
+            issues = validate_generated_script(raw, int(req["duration_minutes"]))
+            if issues:
+                raise RuntimeError("OpenAI script failed quality checks: " + "; ".join(issues))
+            d, t = _build_free_paired(raw)
+            return {"display_script": d, "tts_script": t, "source": "openai"}
+        except Exception:
+            if jid:
+                with db() as conn:
+                    conn.execute(
+                        "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
+                        (25, "سرویس هوش مصنوعی موقتاً در دسترس نبود؛ استفاده از مسیر رایگان محلی", int(time.time()), jid),
+                    )
+
+    if os.getenv("AVA_ALLOW_TEMPLATE_FALLBACK", "false").strip().lower() not in ("1", "true", "yes"):
+        raise RuntimeError("تولید متن باکیفیت در دسترس نیست؛ سرویس Agent یا OpenAI را بررسی کنید. از تولید متن قالبی و تکراری جلوگیری شد.")
+    if jid:
+        with db() as conn:
+            conn.execute(
+                "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
+                (20, "تولید متن با قالب ساختاریافته آزمایشی (fallback مجاز شده)", int(time.time()), jid),
+            )
+    raw = local_persian_script(req)
+    issues = validate_generated_script(raw, int(req["duration_minutes"]))
+    if issues:
+        raise RuntimeError("Local fallback failed quality checks: " + "; ".join(issues))
+    d, t = _build_free_paired(raw)
+    return {"display_script": d, "tts_script": t, "source": "free_local"}
+
+
+def audio_segments(script: str, dialogue: bool = False):
+    segments = []
+    current_speaker = 1
+    current = ""
+    for line in script.splitlines():
+        speaker = current_speaker
+        text = line.strip()
+        if dialogue:
+            match = re.match(
+                r"^(?:مجری|گوینده|Speaker)\s*(اول|دوم|1|2)\s*[:：-]\s*(.*)$",
+                text,
+                re.I,
+            )
+            if match:
+                speaker = 2 if match.group(1) in ("دوم", "2") else 1
+                text = match.group(2).strip()
+        if not text:
+            if current:
+                segments.append((current, current_speaker))
+                current = ""
+            continue
+        if current and (speaker != current_speaker or len(current) + len(text) > 2200):
+            segments.append((current, current_speaker))
+            current = ""
+        current_speaker = speaker
+        current = (current + "\n" + text).strip()
+    if current:
+        segments.append((current, current_speaker))
+
+    normalized = []
+    for text, sp in segments or [(script, 1)]:
+        for chunk in prepare_for_tts(text, max_chunk_chars=1200):
+            normalized.append((chunk, sp))
+    return normalized
+
+
+async def audio_provider(script: str, req: dict, jid: str | None = None) -> bytes:
+    voice_id = req.get("voice_id") or "fa-default"
+    dialogue = wants_dialogue(req)
+    key = os.getenv("ELEVENLABS_API_KEY")
+    female_voice = os.getenv("ELEVENLABS_VOICE_ID")
+    male_voice = os.getenv("ELEVENLABS_MALE_VOICE_ID")
+    use_eleven = bool(
+        key and (
+            (dialogue and male_voice and female_voice)
+            or (voice_id == "fa-male" and male_voice)
+            or (voice_id != "fa-male" and female_voice)
+        )
+    )
+
+    segments = audio_segments(script, dialogue=dialogue)
+    output: list[bytes] = []
+
+    if use_eleven:
+        async with httpx.AsyncClient(timeout=600) as client:
+            for index, (chunk, speaker) in enumerate(segments):
+                if dialogue or voice_id == "fa-mixed":
+                    voice = male_voice if speaker == 2 else female_voice
+                elif voice_id == "fa-male":
+                    voice = male_voice
+                else:
+                    voice = female_voice
+                if jid:
+                    with db() as conn:
+                        conn.execute(
+                            "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
+                            (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت (ElevenLabs)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
+                        )
+                response = await client.post(
+                    "https://api.elevenlabs.io/v1/text-to-speech/" + voice,
+                    headers={"xi-api-key": key, "Accept": "audio/mpeg", "Content-Type": "application/json"},
+                    json={
+                        "text": chunk,
+                        "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"),
+                        "voice_settings": {"stability": 0.42, "similarity_boost": 0.78},
+                    },
+                )
+                response.raise_for_status()
+                if not response.content:
+                    raise RuntimeError("ElevenLabs returned an empty audio segment")
+                output.append(response.content)
+        audio = b"".join(output)
+        if len(audio) < 2048:
+            raise RuntimeError("ElevenLabs returned an empty audio file")
+        return audio
+
+    for index, (chunk, speaker) in enumerate(segments):
+        neural_voice = edge_voice_for(speaker, voice_id, dialogue)
+        if jid:
+            with db() as conn:
+                conn.execute(
+                    "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
+                    (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت رایگان (Edge TTS)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
+                )
+        data = await synthesize_edge_with_retry(chunk, neural_voice, AUDIO_DIR)
+        output.append(data)
+        if index < len(segments) - 1:
+            await asyncio.sleep(0.7)
+
+    audio = b"".join(output)
+    if len(audio) < 2048:
+        raise RuntimeError("Persian neural TTS returned an empty audio file")
+    return audio
+
+
+async def process_job(jid: str) -> None:
+    with db() as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        if not row:
+            return
+        req = json.loads(row["request"])
+        conn.execute(
+            "UPDATE jobs SET status=?,progress=?,message=?,updated_at=? WHERE id=?",
+            ("processing", 5, "شروع تولید", int(time.time()), jid),
+        )
+    try:
+        pair = await script_provider(req, jid)
+        display_script = pair["display_script"]
+        tts_script = pair["tts_script"]
+        if validate_script_pair is not None:
+            # Enforce paired transcript integrity and the presence of real Persian marks.
+            # The low floor accepts the lightweight offline fallback without pretending it
+            # has the quality of a contextual diacritizer.
+            pair_validation = validate_script_pair(
+                display_script, tts_script, min_coverage=0.01
+            )
+        else:
+            pair_validation = {"diacritic_coverage": diacritic_coverage(tts_script)}
+            if not display_script.strip() or not tts_script.strip():
+                raise RuntimeError("Generated script pair is empty")
+        with db() as conn:
+            conn.execute(
+                "UPDATE jobs SET progress=?,message=?,script=?,display_script=?,tts_script=?,updated_at=? WHERE id=?",
+                (45, "متن آماده شد؛ شروع تولید صوت", display_script, display_script, tts_script, int(time.time()), jid),
+            )
+        audio = await audio_provider(tts_script, req, jid)
+        has_id3 = audio.startswith(b"ID3")
+        has_mpeg_frame = any(
+            audio[index] == 0xFF and (audio[index + 1] & 0xE0) == 0xE0
+            for index in range(min(len(audio) - 1, 4096))
+        )
+        if len(audio) < 2048 or not (has_id3 or has_mpeg_frame):
+            raise RuntimeError("TTS output is not a valid-looking MP3 stream")
+        path = AUDIO_DIR / (jid + ".mp3")
+        path.write_bytes(audio)
+        with db() as conn:
+            conn.execute(
+                "UPDATE jobs SET status=?,progress=?,message=?,audio_file=?,updated_at=? WHERE id=?",
+                ("completed", 100, "پادکست آماده است", str(path), int(time.time()), jid),
+            )
+    except Exception as exc:
+        with db() as conn:
+            conn.execute(
+                "UPDATE jobs SET status=?,progress=?,message=?,error=?,updated_at=? WHERE id=?",
+                ("failed", 0, "تولید پادکست ناموفق بود", str(exc)[:800], int(time.time()), jid),
+            )
+
+
+app = FastAPI(title="Ava Generation Service", version=VERSION)
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    cleanup_expired_jobs()
+    # Re-queue interrupted work when the SQLite database is on persistent storage.
+    with db() as conn:
+        conn.execute("SELECT 1")
+        interrupted = conn.execute(
+            "SELECT id FROM jobs WHERE status IN (?, ?) ORDER BY created_at",
+            ("queued", "processing"),
+        ).fetchall()
+        if interrupted:
+            conn.execute(
+                "UPDATE jobs SET status=?, progress=?, message=?, updated_at=? WHERE status IN (?, ?)",
+                ("queued", 0, "بازیابی درخواست پس از راه‌اندازی مجدد", int(time.time()), "queued", "processing"),
+            )
+    for row in interrupted:
+        asyncio.create_task(process_job(row["id"]))
+
+
+def _provider_status() -> dict:
+    agent_configured = bool(os.getenv("AVA_AGENT_URL") and os.getenv("AVA_AGENT_SERVICE_KEY"))
+    openai_configured = bool(os.getenv("OPENAI_API_KEY"))
+    elevenlabs_configured = bool(os.getenv("ELEVENLABS_API_KEY") and os.getenv("ELEVENLABS_VOICE_ID"))
+    return {
+        "agent_configured": agent_configured,
+        "openai_configured": openai_configured,
+        "elevenlabs_configured": elevenlabs_configured,
+        "script_provider": "ava-agent" if agent_configured else "openai" if openai_configured else "local_template",
+        "audio_provider": "elevenlabs" if elevenlabs_configured else "edge_tts",
+        "mode": "full_ai" if (agent_configured or openai_configured) else "free_fallback",
+    }
+
+
+@app.get("/health")
+def health():
+    providers = _provider_status()
+    return {
+        "service": "generation-service",
+        "status": "ok",
+        "version": VERSION,
+        **providers,
+        "duration_minutes": {"min": 20, "max": 60},
+        "tts_diacritization": "agent_supplied_or_basic_rule_based",
+        "minimum_diacritic_coverage": MIN_DIACRITIC_COVERAGE,
+        "persian_normalization": True,
+        "paired_scripts": True,
+        "free_generation_available": True,
+    }
+
+
+@app.get("/readiness")
+def readiness():
+    providers = _provider_status()
+    missing = []
+    if not providers["agent_configured"]:
+        missing.append("AVA_AGENT_URL / AVA_AGENT_SERVICE_KEY")
+    if not providers["openai_configured"]:
+        missing.append("OPENAI_API_KEY")
+    if not providers["elevenlabs_configured"]:
+        missing.append("ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID (Edge TTS fallback is used)")
+    return {
+        "service": "generation-service",
+        **providers,
+        "status": "ready" if providers["mode"] == "full_ai" else "degraded",
+        "basic_generation_available": True,
+        "diacritized_script_generation_available": True,
+        "free_generation_available": True,
+        "fallback_script_is_template": True,
+        "missing_optional_configuration": missing,
+        "duration_minutes": {"min": 20, "max": 60},
+        "notes": [
+            "The local fallback is a structured template, not topic-grounded research.",
+            "Rule-based tashkeel is not equivalent to contextual Persian diacritization.",
+            "A successful health check does not guarantee that a complete audio job will succeed.",
+        ],
+        "version": VERSION,
+    }
+
+
+@app.post("/jobs")
+async def create_job(body: JobRequest, authorization: str = Header(default="")):
+    cleanup_expired_jobs()
+    uid = user_id(authorization)
+    jid = str(uuid.uuid4())
+    now = int(time.time())
+    payload = body.model_dump()
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO jobs(id,status,progress,message,request,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?,?,?)",
+            (jid, "queued", 0, "در صف تولید", json.dumps(payload, ensure_ascii=False), now, now, uid),
+        )
+    asyncio.create_task(process_job(jid))
+    return {"id": jid, "status": "queued", "progress": 0, "message": "در صف تولید"}
+
+
+@app.get("/jobs/{jid}")
+def get_job(jid: str, authorization: str = Header(default="")):
+    uid = user_id(authorization)
+    with db() as conn:
+        r = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "جاب پیدا نشد")
+    if r["user_id"] and r["user_id"] != uid:
+        raise HTTPException(403, "دسترسی مجاز نیست")
+    out = {
+        "id": r["id"],
+        "status": r["status"],
+        "progress": r["progress"],
+        "message": r["message"],
+        "error": r["error"],
+        "created_at": r["created_at"],
+        "updated_at": r["updated_at"],
+    }
+    if r["display_script"]:
+        out["display_script"] = r["display_script"]
+        out["script_len"] = len(r["display_script"] or "")
+        out["script"] = r["display_script"]
+    elif r["script"]:
+        out["script"] = r["script"]
+        out["script_len"] = len(r["script"] or "")
+    if r["tts_script"]:
+        out["tts_script"] = r["tts_script"]
+    if r["status"] == "completed" and r["audio_file"]:
+        out["audio_ready"] = True
+        # Frontend fetches this path through the API gateway with the auth token.
+        out["audio_url"] = f"/generation/jobs/{jid}/audio"
+    return out
+
+
+@app.get("/jobs/{jid}/audio")
+def get_audio(jid: str, authorization: str = Header(default="")):
+    uid = user_id(authorization)
+    with db() as conn:
+        r = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "جاب پیدا نشد")
+    if r["user_id"] and r["user_id"] != uid:
+        raise HTTPException(403, "دسترسی مجاز نیست")
+    if r["status"] != "completed" or not r["audio_file"] or not Path(r["audio_file"]).exists():
+        raise HTTPException(404, "فایل صوتی پیدا نشد")
+    return FileResponse(r["audio_file"], media_type="audio/mpeg", filename="ava-" + jid + ".mp3")
