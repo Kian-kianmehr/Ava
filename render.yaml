@@ -126,7 +126,7 @@ services:
     autoDeploy: true
     envVars:
       - key: GENERATION_DB_PATH
-        value: /data/jobs.sqlite3
+        value: /tmp/ava-jobs.sqlite3
       - key: JWT_SECRET
         sync: false
       - key: AUTH_SERVICE_URL
@@ -136,7 +136,9 @@ services:
       - key: AVA_AGENT_SERVICE_KEY
         sync: false
       - key: AUDIO_STORAGE_DIR
-        value: /data/audio
+        value: /tmp/ava-audio
+      - key: JOB_TTL_SECONDS
+        value: "14400"
       - key: TTS_PREFER_GTTS
         value: "false"
       - key: PODCAST_SERVICE_URL
