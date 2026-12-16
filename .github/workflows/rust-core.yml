@@ -41,5 +41,7 @@ jobs:
       - name: Format Rust sources
         run: cargo fmt --manifest-path backend/services/generation-core/Cargo.toml
       - run: cargo fmt --manifest-path backend/services/generation-core/Cargo.toml --check
+      - name: Build library and API binary
+        run: cargo build --manifest-path backend/services/generation-core/Cargo.toml --release --bins
       - run: cargo test --manifest-path backend/services/generation-core/Cargo.toml
       - run: cargo clippy --manifest-path backend/services/generation-core/Cargo.toml --all-targets -- -D warnings
