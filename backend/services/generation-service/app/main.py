@@ -60,7 +60,7 @@ _TTS_SPEC.loader.exec_module(_TTS)
 synthesize_edge_with_retry = _TTS.synthesize_edge_with_retry
 
 from fastapi import FastAPI, HTTPException, Header
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 DB = os.getenv("GENERATION_DB_PATH", "/tmp/ava-jobs.sqlite3")
@@ -70,6 +70,9 @@ AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 VERSION = "1.9.7"
 MIN_DIACRITIC_COVERAGE = float(os.getenv("MIN_DIACRITIC_COVERAGE", "0.55"))
 JOB_TTL_SECONDS = int(os.getenv("JOB_TTL_SECONDS", str(4 * 3600)))
+JOB_STORE_URL = os.getenv("AVA_JOB_STORE_URL", "").rstrip("/")
+ACTIVE_JOBS: set[str] = set()
+RESTARTING_JOBS: set[str] = set()
 
 
 def user_id(auth: str) -> str:
@@ -117,6 +120,71 @@ def db():
     if "tts_script" not in cols:
         c.execute("ALTER TABLE jobs ADD COLUMN tts_script TEXT")
     return c
+
+
+async def job_store_request(
+    method: str,
+    authorization: str,
+    *,
+    params: dict | None = None,
+    payload: dict | None = None,
+    audio: bytes | None = None,
+    job_id: str | None = None,
+):
+    """Call the authenticated Supabase Edge Function used as durable job/audio storage."""
+    if not JOB_STORE_URL:
+        return None
+    headers = {"Authorization": authorization, "Accept": "application/json"}
+    timeout = 120 if audio is not None else 20
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        if audio is not None:
+            headers["Content-Type"] = "audio/mpeg"
+            headers["X-AVA-Job-ID"] = str(job_id or "")
+            response = await client.post(JOB_STORE_URL, content=audio, headers=headers)
+        elif method.upper() == "GET":
+            response = await client.get(JOB_STORE_URL, params=params or {}, headers=headers)
+        else:
+            headers["Content-Type"] = "application/json"
+            response = await client.post(JOB_STORE_URL, json=payload or {}, headers=headers)
+    if response.status_code == 404 and method.upper() == "GET":
+        return None
+    response.raise_for_status()
+    if audio is not None or (params and params.get("audio") == "1"):
+        return response.content
+    return response.json()
+
+
+async def remote_update_job(jid: str, authorization: str, fields: dict) -> None:
+    if JOB_STORE_URL:
+        await job_store_request(
+            "POST", authorization,
+            payload={"action": "update", "id": jid, "fields": fields},
+        )
+
+
+def restore_local_job(remote: dict) -> None:
+    """Rehydrate the volatile worker cache from the durable job record."""
+    with db() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO jobs(id,status,progress,message,request,podcast_id,script,audio_file,error,created_at,updated_at,user_id,display_script,tts_script) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                remote["id"], remote.get("status", "queued"), remote.get("progress", 0),
+                remote.get("message", "بازیابی درخواست"), json.dumps(remote.get("request") or {}, ensure_ascii=False),
+                None, remote.get("script"), None, remote.get("error"),
+                int(time.time()), int(time.time()), remote.get("owner_id"),
+                remote.get("display_script"), remote.get("tts_script"),
+            ),
+        )
+
+
+async def _job_heartbeat(jid: str, authorization: str) -> None:
+    while True:
+        await asyncio.sleep(20)
+        try:
+            await remote_update_job(jid, authorization, {"message": "در حال تولید پادکست"})
+        except Exception as exc:
+            print(f"AVA durable job heartbeat warning for {jid}: {str(exc)[:160]}")
 
 
 def cleanup_expired_jobs() -> int:
@@ -194,7 +262,7 @@ def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
     return problems
 
 
-async def script_provider(req: dict, jid: str | None = None) -> dict:
+async def script_provider(req: dict, jid: str | None = None, authorization: str = "") -> dict:
     agent_url = os.getenv("AVA_AGENT_URL", "").rstrip("/")
     service_key = os.getenv("AVA_AGENT_SERVICE_KEY", "")
     agent_error = None
@@ -312,6 +380,10 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
                                 "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
                                 (5 + int(35 * (index + 1) / section_count), f"در حال نوشتن بخش {index + 1} از {section_count}", int(time.time()), jid),
                             )
+                        await remote_update_job(jid, authorization, {
+                            "progress": 5 + int(35 * (index + 1) / section_count),
+                            "message": f"در حال نوشتن بخش {index + 1} از {section_count}",
+                        })
             raw = "\n\n".join(sections)
             issues = validate_generated_script(raw, int(req["duration_minutes"]))
             if issues:
@@ -325,6 +397,10 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
                         "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
                         (25, "سرویس هوش مصنوعی موقتاً در دسترس نبود؛ استفاده از مسیر رایگان محلی", int(time.time()), jid),
                     )
+                await remote_update_job(jid, authorization, {
+                    "progress": 25,
+                    "message": "سرویس هوش مصنوعی موقتاً در دسترس نبود؛ استفاده از مسیر جایگزین",
+                })
 
     # Default TRUE so the product still works when Agent/OpenAI fail at runtime.
     # Only an explicit false-like value disables the local structured fallback.
@@ -337,6 +413,10 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
                 "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
                 (20, "تولید متن با قالب ساختاریافته آزمایشی (fallback مجاز شده)", int(time.time()), jid),
             )
+        await remote_update_job(jid, authorization, {
+            "progress": 20,
+            "message": "تولید متن با قالب ساختاریافته آزمایشی",
+        })
     raw = local_persian_script(req)
     issues = validate_generated_script(raw, int(req["duration_minutes"]))
     if issues:
@@ -383,7 +463,7 @@ def audio_segments(script: str, dialogue: bool = False):
     return normalized
 
 
-async def audio_provider(script: str, req: dict, jid: str | None = None) -> bytes:
+async def audio_provider(script: str, req: dict, jid: str | None = None, authorization: str = "") -> bytes:
     voice_id = req.get("voice_id") or "fa-default"
     dialogue = wants_dialogue(req)
     key = os.getenv("ELEVENLABS_API_KEY")
@@ -415,6 +495,10 @@ async def audio_provider(script: str, req: dict, jid: str | None = None) -> byte
                             "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
                             (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت (ElevenLabs)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
                         )
+                    await remote_update_job(jid, authorization, {
+                        "progress": 50 + int(45 * (index + 1) / max(1, len(segments))),
+                        "message": f"در حال تولید صوت (ElevenLabs)، بخش {index + 1} از {len(segments)}",
+                    })
                 response = await client.post(
                     "https://api.elevenlabs.io/v1/text-to-speech/" + voice,
                     headers={"xi-api-key": key, "Accept": "audio/mpeg", "Content-Type": "application/json"},
@@ -441,6 +525,10 @@ async def audio_provider(script: str, req: dict, jid: str | None = None) -> byte
                     "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
                     (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت رایگان (Edge TTS)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
                 )
+            await remote_update_job(jid, authorization, {
+                "progress": 50 + int(45 * (index + 1) / max(1, len(segments))),
+                "message": f"در حال تولید صوت رایگان (Edge TTS)، بخش {index + 1} از {len(segments)}",
+            })
         data = await synthesize_edge_with_retry(chunk, neural_voice, AUDIO_DIR)
         output.append(data)
         if index < len(segments) - 1:
@@ -452,37 +540,50 @@ async def audio_provider(script: str, req: dict, jid: str | None = None) -> byte
     return audio
 
 
-async def process_job(jid: str) -> None:
-    with db() as conn:
-        row = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+async def process_job(jid: str, authorization: str = "") -> None:
+    if jid in ACTIVE_JOBS:
+        return
+    ACTIVE_JOBS.add(jid)
+    RESTARTING_JOBS.discard(jid)
+    heartbeat = None
+    try:
+        with db() as conn:
+            row = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        if not row and JOB_STORE_URL:
+            remote = await job_store_request("GET", authorization, params={"id": jid})
+            if remote:
+                restore_local_job(remote)
+                with db() as conn:
+                    row = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         if not row:
             return
         req = json.loads(row["request"])
-        conn.execute(
-            "UPDATE jobs SET status=?,progress=?,message=?,updated_at=? WHERE id=?",
-            ("processing", 5, "شروع تولید", int(time.time()), jid),
-        )
-    try:
-        pair = await script_provider(req, jid)
+        with db() as conn:
+            conn.execute(
+                "UPDATE jobs SET status=?,progress=?,message=?,updated_at=? WHERE id=?",
+                ("processing", 5, "شروع تولید", int(time.time()), jid),
+            )
+        await remote_update_job(jid, authorization, {
+            "status": "processing", "progress": 5, "message": "شروع تولید",
+        })
+        heartbeat = asyncio.create_task(_job_heartbeat(jid, authorization))
+        pair = await script_provider(req, jid, authorization)
         display_script = pair["display_script"]
         tts_script = pair["tts_script"]
         if validate_script_pair is not None:
-            # Enforce paired transcript integrity and the presence of real Persian marks.
-            # The low floor accepts the lightweight offline fallback without pretending it
-            # has the quality of a contextual diacritizer.
-            pair_validation = validate_script_pair(
-                display_script, tts_script, min_coverage=0.01
-            )
-        else:
-            pair_validation = {"diacritic_coverage": diacritic_coverage(tts_script)}
-            if not display_script.strip() or not tts_script.strip():
-                raise RuntimeError("Generated script pair is empty")
+            validate_script_pair(display_script, tts_script, min_coverage=0.01)
+        elif not display_script.strip() or not tts_script.strip():
+            raise RuntimeError("Generated script pair is empty")
         with db() as conn:
             conn.execute(
                 "UPDATE jobs SET progress=?,message=?,script=?,display_script=?,tts_script=?,updated_at=? WHERE id=?",
                 (45, "متن آماده شد؛ شروع تولید صوت", display_script, display_script, tts_script, int(time.time()), jid),
             )
-        audio = await audio_provider(tts_script, req, jid)
+        await remote_update_job(jid, authorization, {
+            "progress": 45, "message": "متن آماده شد؛ شروع تولید صوت",
+            "script": display_script, "display_script": display_script, "tts_script": tts_script,
+        })
+        audio = await audio_provider(tts_script, req, jid, authorization)
         has_id3 = audio.startswith(b"ID3")
         has_mpeg_frame = any(
             audio[index] == 0xFF and (audio[index + 1] & 0xE0) == 0xE0
@@ -492,17 +593,38 @@ async def process_job(jid: str) -> None:
             raise RuntimeError("TTS output is not a valid-looking MP3 stream")
         path = AUDIO_DIR / (jid + ".mp3")
         path.write_bytes(audio)
+        if JOB_STORE_URL:
+            await job_store_request("POST", authorization, audio=audio, job_id=jid)
         with db() as conn:
             conn.execute(
                 "UPDATE jobs SET status=?,progress=?,message=?,audio_file=?,updated_at=? WHERE id=?",
                 ("completed", 100, "پادکست آماده است", str(path), int(time.time()), jid),
             )
+        await remote_update_job(jid, authorization, {
+            "status": "completed", "progress": 100, "message": "پادکست آماده است",
+            "script": display_script, "display_script": display_script, "tts_script": tts_script,
+        })
     except Exception as exc:
         with db() as conn:
             conn.execute(
                 "UPDATE jobs SET status=?,progress=?,message=?,error=?,updated_at=? WHERE id=?",
                 ("failed", 0, "تولید پادکست ناموفق بود", str(exc)[:800], int(time.time()), jid),
             )
+        try:
+            await remote_update_job(jid, authorization, {
+                "status": "failed", "progress": 0, "message": "تولید پادکست ناموفق بود",
+                "error": str(exc)[:800],
+            })
+        except Exception as persist_error:
+            print(f"AVA durable failure-state write failed for {jid}: {str(persist_error)[:160]}")
+    finally:
+        if heartbeat:
+            heartbeat.cancel()
+            try:
+                await heartbeat
+            except asyncio.CancelledError:
+                pass
+        ACTIVE_JOBS.discard(jid)
 
 
 app = FastAPI(title="Ava Generation Service", version=VERSION)
@@ -524,7 +646,7 @@ async def _startup() -> None:
                 ("queued", 0, "بازیابی درخواست پس از راه‌اندازی مجدد", int(time.time()), "queued", "processing"),
             )
     for row in interrupted:
-        asyncio.create_task(process_job(row["id"]))
+        asyncio.create_task(process_job(row["id"], ""))
 
 
 def _provider_status() -> dict:
@@ -594,18 +716,66 @@ async def create_job(body: JobRequest, authorization: str = Header(default="")):
     jid = str(uuid.uuid4())
     now = int(time.time())
     payload = body.model_dump()
+    if JOB_STORE_URL:
+        try:
+            await job_store_request(
+                "POST", authorization,
+                payload={"action": "create", "id": jid, "request": payload},
+            )
+        except Exception as exc:
+            raise HTTPException(503, "ذخیره درخواست تولید پایدار نبود؛ دوباره تلاش کنید") from exc
     with db() as conn:
         conn.execute(
             "INSERT INTO jobs(id,status,progress,message,request,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?,?,?)",
             (jid, "queued", 0, "در صف تولید", json.dumps(payload, ensure_ascii=False), now, now, uid),
         )
-    asyncio.create_task(process_job(jid))
+    asyncio.create_task(process_job(jid, authorization))
     return {"id": jid, "status": "queued", "progress": 0, "message": "در صف تولید"}
 
 
 @app.get("/jobs/{jid}")
-def get_job(jid: str, authorization: str = Header(default="")):
+async def get_job(jid: str, authorization: str = Header(default="")):
     uid = user_id(authorization)
+    if JOB_STORE_URL:
+        remote = await job_store_request("GET", authorization, params={"id": jid})
+        if remote:
+            status = remote.get("status", "queued")
+            updated = remote.get("updated_at")
+            stale = False
+            if status in ("queued", "processing") and updated:
+                try:
+                    from datetime import datetime
+                    updated_ts = datetime.fromisoformat(updated.replace("Z", "+00:00")).timestamp()
+                    stale = time.time() - updated_ts > 60
+                except (TypeError, ValueError):
+                    stale = True
+            if stale and jid not in ACTIVE_JOBS and jid not in RESTARTING_JOBS:
+                RESTARTING_JOBS.add(jid)
+                restore_local_job(remote)
+                await remote_update_job(jid, authorization, {
+                    "status": "queued", "progress": 0,
+                    "message": "بازیابی تولید پس از راه‌اندازی مجدد سرویس",
+                })
+                asyncio.create_task(process_job(jid, authorization))
+                status = "queued"
+                remote["progress"] = 0
+                remote["message"] = "بازیابی تولید پس از راه‌اندازی مجدد سرویس"
+            out = {
+                "id": remote["id"], "status": status, "progress": remote.get("progress", 0),
+                "message": remote.get("message", ""), "error": remote.get("error"),
+                "created_at": remote.get("created_at"), "updated_at": remote.get("updated_at"),
+            }
+            display = remote.get("display_script") or remote.get("script")
+            if display:
+                out["display_script"] = display
+                out["script"] = display
+                out["script_len"] = len(display)
+            if remote.get("tts_script"):
+                out["tts_script"] = remote["tts_script"]
+            if status == "completed" and remote.get("audio_storage_key"):
+                out["audio_ready"] = True
+                out["audio_url"] = f"/generation/jobs/{jid}/audio"
+            return out
     with db() as conn:
         r = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
     if not r:
@@ -613,13 +783,9 @@ def get_job(jid: str, authorization: str = Header(default="")):
     if r["user_id"] and r["user_id"] != uid:
         raise HTTPException(403, "دسترسی مجاز نیست")
     out = {
-        "id": r["id"],
-        "status": r["status"],
-        "progress": r["progress"],
-        "message": r["message"],
-        "error": r["error"],
-        "created_at": r["created_at"],
-        "updated_at": r["updated_at"],
+        "id": r["id"], "status": r["status"], "progress": r["progress"],
+        "message": r["message"], "error": r["error"],
+        "created_at": r["created_at"], "updated_at": r["updated_at"],
     }
     if r["display_script"]:
         out["display_script"] = r["display_script"]
@@ -632,14 +798,22 @@ def get_job(jid: str, authorization: str = Header(default="")):
         out["tts_script"] = r["tts_script"]
     if r["status"] == "completed" and r["audio_file"]:
         out["audio_ready"] = True
-        # Frontend fetches this path through the API gateway with the auth token.
         out["audio_url"] = f"/generation/jobs/{jid}/audio"
     return out
 
 
 @app.get("/jobs/{jid}/audio")
-def get_audio(jid: str, authorization: str = Header(default="")):
+async def get_audio(jid: str, authorization: str = Header(default="")):
     uid = user_id(authorization)
+    if JOB_STORE_URL:
+        remote = await job_store_request("GET", authorization, params={"id": jid})
+        if remote and remote.get("status") == "completed" and remote.get("audio_storage_key"):
+            audio = await job_store_request("GET", authorization, params={"id": jid, "audio": "1"})
+            if audio:
+                return Response(
+                    content=audio, media_type="audio/mpeg",
+                    headers={"Content-Disposition": f'attachment; filename="ava-{jid}.mp3"'},
+                )
     with db() as conn:
         r = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
     if not r:
