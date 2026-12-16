@@ -127,6 +127,8 @@ services:
     envVars:
       - key: GENERATION_DB_PATH
         value: /tmp/ava-jobs.sqlite3
+      - key: AVA_JOB_STORE_URL
+        value: https://egxpffyalyjcvufadttm.supabase.co/functions/v1/ava-job-store
       - key: JWT_SECRET
         sync: false
       - key: AUTH_SERVICE_URL
