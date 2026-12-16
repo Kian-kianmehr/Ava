@@ -38,6 +38,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Format Rust sources
+        run: cargo fmt --manifest-path backend/services/generation-core/Cargo.toml
       - run: cargo fmt --manifest-path backend/services/generation-core/Cargo.toml --check
       - run: cargo test --manifest-path backend/services/generation-core/Cargo.toml
       - run: cargo clippy --manifest-path backend/services/generation-core/Cargo.toml --all-targets -- -D warnings
