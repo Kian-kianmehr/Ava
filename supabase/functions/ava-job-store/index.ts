@@ -32,6 +32,25 @@ function validId(id: unknown): id is string {
   return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 }
 
+async function cleanupExpiredJobs(): Promise<void> {
+  const now = new Date().toISOString();
+  const { data: expired, error: lookupError } = await supabase
+    .from("ava_generation_jobs")
+    .select("audio_storage_key")
+    .lt("expires_at", now);
+  if (lookupError) throw lookupError;
+  const keys = (expired || []).map((row) => row.audio_storage_key).filter((key): key is string => !!key);
+  if (keys.length) {
+    const { error: storageError } = await supabase.storage.from("ava-audio").remove(keys);
+    if (storageError) console.error("expired AVA audio cleanup warning", storageError.message);
+  }
+  const { error: deleteError } = await supabase
+    .from("ava_generation_jobs")
+    .delete()
+    .lt("expires_at", now);
+  if (deleteError) throw deleteError;
+}
+
 Deno.serve(async (req: Request) => {
   try {
     const ownerId = await ownerFromRequest(req);
@@ -42,12 +61,19 @@ Deno.serve(async (req: Request) => {
       if (!validId(id)) return json({ detail: "شناسه درخواست نامعتبر است" }, 400);
       const { data: job, error } = await supabase
         .from("ava_generation_jobs")
-        .select("id,owner_id,status,progress,message,request,script,display_script,tts_script,audio_storage_key,error,created_at,updated_at")
+        .select("id,owner_id,status,progress,message,request,script,display_script,tts_script,audio_storage_key,error,created_at,updated_at,expires_at")
         .eq("id", id)
         .eq("owner_id", ownerId)
         .maybeSingle();
       if (error) throw error;
       if (!job) return json({ detail: "جاب پیدا نشد" }, 404);
+      if (job.expires_at && Date.parse(job.expires_at) <= Date.now()) {
+        if (job.audio_storage_key) {
+          await supabase.storage.from("ava-audio").remove([job.audio_storage_key]);
+        }
+        await supabase.from("ava_generation_jobs").delete().eq("id", id).eq("owner_id", ownerId);
+        return json({ detail: "درخواست منقضی شده است" }, 404);
+      }
 
       if (url.searchParams.get("audio") === "1") {
         if (!job.audio_storage_key) return json({ detail: "فایل صوتی پیدا نشد" }, 404);
@@ -76,6 +102,7 @@ Deno.serve(async (req: Request) => {
         .select("id")
         .eq("id", id)
         .eq("owner_id", ownerId)
+        .gt("expires_at", new Date().toISOString())
         .maybeSingle();
       if (lookupError) throw lookupError;
       if (!existing) return json({ detail: "جاب پیدا نشد" }, 404);
@@ -99,6 +126,7 @@ Deno.serve(async (req: Request) => {
 
     const body = await req.json();
     if (body?.action === "create") {
+      await cleanupExpiredJobs();
       if (!validId(body.id) || !body.request || typeof body.request !== "object") {
         return json({ detail: "درخواست تولید نامعتبر است" }, 400);
       }
@@ -135,6 +163,7 @@ Deno.serve(async (req: Request) => {
         .update(fields)
         .eq("id", body.id)
         .eq("owner_id", ownerId)
+        .gt("expires_at", new Date().toISOString())
         .select("id,status,progress,message,updated_at")
         .maybeSingle();
       if (error) throw error;
