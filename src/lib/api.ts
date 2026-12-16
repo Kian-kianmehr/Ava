@@ -151,11 +151,22 @@ export const api = {
     const token = getAccessToken();
     if (token) headers.set("Authorization", "Bearer " + token);
     const controller = new AbortController();
+    // Keep the timeout active through the full MP3 body download, not just response headers.
     const timer = window.setTimeout(() => controller.abort(), 180000);
-    let response: Response;
     try {
-      response = await fetch(baseUrl + path, { headers, signal: controller.signal });
+      const response = await fetch(baseUrl + path, { headers, signal: controller.signal });
+      if (!response.ok) {
+        const text = await response.text();
+        let detail = text;
+        try { const data = JSON.parse(text); detail = data?.detail ?? data?.message ?? text; } catch {}
+        if (looksLikeHtml(detail)) detail = `HTTP ${response.status}`;
+        throw new ApiError(String(detail || "دریافت فایل صوتی ناموفق بود"), response.status, response.status >= 500);
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new ApiError("فایل صوتی خالی از سرور دریافت شد؛ دریافت دوباره را امتحان کنید", 502, true, undefined, "empty_audio");
+      return URL.createObjectURL(blob);
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       if ((error as any)?.name === "AbortError") {
         throw new ApiError("دریافت فایل صوتی بیش از زمان مجاز طول کشید؛ می‌توانید دوباره تلاش کنید", 0, true, undefined, "audio_timeout");
       }
@@ -163,14 +174,6 @@ export const api = {
     } finally {
       window.clearTimeout(timer);
     }
-    if (!response.ok) {
-      const text = await response.text();
-      let detail = text;
-      try { const data = JSON.parse(text); detail = data?.detail ?? data?.message ?? text; } catch {}
-      if (looksLikeHtml(detail)) detail = `HTTP ${response.status}`;
-      throw new ApiError(String(detail || "دریافت فایل صوتی ناموفق بود"), response.status, response.status >= 500);
-    }
-    return URL.createObjectURL(await response.blob());
   },
   // Social / discovery
   home: () => request<{
