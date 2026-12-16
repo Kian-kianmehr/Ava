@@ -38,7 +38,53 @@ def expand_numbers(text:str)->str:
   raw=m.group(0)
   return number_to_persian_words(int(raw)) if len(raw)<=6 else raw
  return re.sub(r"(?<![\w\u0600-\u06FF])\d{1,6}(?![\w\u0600-\u06FF])",repl,text)
-_PRONUNCIATION_HINTS=[(r"\bAI\b","ای آی"),(r"\bAPI\b","ای پی آی"),(r"\bURL\b","یو آر ال"),(r"\bGPS\b","جی پی اس"),(r"\bCPU\b","سی پی یو"),(r"\bGPT\b","جی پی تی")]
+_DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_PRONUNCIATION_HINTS = [
+    (r"(?i)\\bChatGPT\\b", "چت جی‌پی‌تی"),
+    (r"(?i)\\bOpenAI\\b", "اوپن اِی‌آی"),
+    (r"(?i)\\bYouTube\\b", "یوتیوب"),
+    (r"(?i)\\bSpotify\\b", "اسپاتیفای"),
+    (r"(?i)\\bGitHub\\b", "گیت‌هاب"),
+    (r"(?i)\\bRender\\b", "رِندِر"),
+    (r"(?i)\\bElevenLabs\\b", "اِلِوِن لَبز"),
+    (r"(?i)\\bAPI\\b", "اِی‌پی‌آی"),
+    (r"(?i)\\bURL\\b", "یو‌آر‌اِل"),
+    (r"(?i)\\bHTTP\\b", "اِچ‌تی‌تی‌پی"),
+    (r"(?i)\\bHTTPS\\b", "اِچ‌تی‌تی‌پی‌اِس"),
+    (r"(?i)\\bHTML\\b", "اِچ‌تی‌اِم‌اِل"),
+    (r"(?i)\\bCSS\\b", "سی‌اِس‌اِس"),
+    (r"(?i)\\bJavaScript\\b", "جاوااسکریپت"),
+    (r"(?i)\\bTypeScript\\b", "تایپ‌اسکریپت"),
+    (r"(?i)\\bPython\\b", "پایتون"),
+    (r"(?i)\\bCPU\\b", "سی‌پی‌یو"),
+    (r"(?i)\\bGPU\\b", "جی‌پی‌یو"),
+    (r"(?i)\\bRAM\\b", "رَم"),
+    (r"(?i)\\bSQL\\b", "اِس‌کیو‌اِل"),
+    (r"(?i)\\bJSON\\b", "جِیسون"),
+    (r"(?i)\\bLLM\\b", "اِل‌اِل‌اِم"),
+    (r"(?i)\\bTTS\\b", "تی‌تی‌اِس"),
+    (r"(?i)\\bAI\\b", "اِی‌آی"),
+    (r"(?i)\\bGPT\\b", "جی‌پی‌تی"),
+    (r"(?i)\\bGPS\\b", "جی‌پی‌اِس"),
+]
+
+def _expand_spoken_numbers(text: str) -> str:
+    text = (text or "").translate(_DIGIT_TRANSLATION)
+
+    def percent(match):
+        value = match.group(1)
+        return number_to_persian_words(int(value)) + " درصد"
+
+    text = re.sub(r"(?<![\\w\\u0600-\\u06FF])(\\d{1,6})\\s*%", percent, text)
+
+    def decimal(match):
+        whole, fraction = match.group(1), match.group(2)
+        return number_to_persian_words(int(whole)) + " ممیز " + " ".join(
+            number_to_persian_words(int(digit)) for digit in fraction
+        )
+
+    text = re.sub(r"(?<![\\w\\u0600-\\u06FF])(\\d{1,6})[٫.](\\d{1,4})(?![\\w\\u0600-\\u06FF])", decimal, text)
+    return expand_numbers(text)
 def _base_normalize(text:str)->str:
  text=text.translate(_ARABIC_TO_PERSIAN)
  text=re.sub(r"[ \t]+"," ",text);text=re.sub(r"\n{3,}","\n\n",text)
