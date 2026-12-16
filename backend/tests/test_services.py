@@ -52,7 +52,7 @@ def test_sources_and_voice_catalog():
 def test_generation_job_validation_and_status(monkeypatch):
  monkeypatch.setattr(generation.urllib.request,'urlopen',fake_auth_service)
  monkeypatch.setattr(generation,'SECRET','deliberately-different-service-secret')
- async def no_op(jid):
+ async def no_op(jid, authorization=""):
   return None
  monkeypatch.setattr(generation,'process_job',no_op)
  c=TestClient(generation.app);headers=auth_headers()
