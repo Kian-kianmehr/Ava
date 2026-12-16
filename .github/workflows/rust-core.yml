@@ -1,0 +1,43 @@
+name: AVA Rust generation core CI
+on:
+  push:
+    branches: [rust-migration/**]
+    paths:
+      - "backend/services/generation-core/**"
+      - "backend/migrations/20261216_durable_generation_jobs.sql"
+      - ".github/workflows/rust-core.yml"
+  pull_request:
+    paths:
+      - "backend/services/generation-core/**"
+      - "backend/migrations/20261216_durable_generation_jobs.sql"
+      - ".github/workflows/rust-core.yml"
+permissions:
+  contents: read
+jobs:
+  rust-core:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ava
+          POSTGRES_PASSWORD: ava-test
+          POSTGRES_DB: ava_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ava -d ava_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://ava:ava-test@localhost:5432/ava_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --manifest-path backend/services/generation-core/Cargo.toml --check
+      - run: cargo test --manifest-path backend/services/generation-core/Cargo.toml
+      - run: cargo clippy --manifest-path backend/services/generation-core/Cargo.toml --all-targets -- -D warnings
