@@ -464,6 +464,7 @@ def audio_segments(script: str, dialogue: bool = False):
 
 
 async def audio_provider(script: str, req: dict, jid: str | None = None, authorization: str = "") -> bytes:
+    """Synthesize independent speech chunks concurrently, then join in script order."""
     voice_id = req.get("voice_id") or "fa-default"
     dialogue = wants_dialogue(req)
     key = os.getenv("ELEVENLABS_API_KEY")
@@ -478,62 +479,72 @@ async def audio_provider(script: str, req: dict, jid: str | None = None, authori
     )
 
     segments = audio_segments(script, dialogue=dialogue)
-    output: list[bytes] = []
+    if not segments:
+        raise RuntimeError("متن مناسبی برای تولید صدا وجود ندارد")
 
-    if use_eleven:
-        async with httpx.AsyncClient(timeout=600) as client:
-            for index, (chunk, speaker) in enumerate(segments):
+    # Keep concurrency bounded: high enough to remove serial waiting, low enough
+    # to avoid overwhelming Edge TTS / ElevenLabs and triggering rate limits.
+    concurrency = max(1, min(5, int(os.getenv("TTS_CONCURRENCY", "3"))))
+    semaphore = asyncio.Semaphore(concurrency)
+    completed = 0
+    progress_lock = asyncio.Lock()
+
+    async def synthesize_one(index: int, chunk: str, speaker: int) -> bytes:
+        nonlocal completed
+        async with semaphore:
+            if use_eleven:
                 if dialogue or voice_id == "fa-mixed":
                     voice = male_voice if speaker == 2 else female_voice
                 elif voice_id == "fa-male":
                     voice = male_voice
                 else:
                     voice = female_voice
+                async with httpx.AsyncClient(timeout=180) as client:
+                    response = await client.post(
+                        "https://api.elevenlabs.io/v1/text-to-speech/" + voice,
+                        headers={
+                            "xi-api-key": key,
+                            "Accept": "audio/mpeg",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "text": chunk,
+                            "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"),
+                            "voice_settings": {"stability": 0.42, "similarity_boost": 0.78},
+                        },
+                    )
+                    response.raise_for_status()
+                    data = response.content
+            else:
+                neural_voice = edge_voice_for(speaker, voice_id, dialogue)
+                data = await synthesize_edge_with_retry(chunk, neural_voice, AUDIO_DIR)
+
+            if not data or len(data) < 128:
+                raise RuntimeError(f"TTS returned an empty segment ({index + 1})")
+
+            async with progress_lock:
+                completed += 1
                 if jid:
+                    progress = 50 + int(45 * completed / len(segments))
+                    message = f"در حال تولید صوت ({'ElevenLabs' if use_eleven else 'Edge TTS'})، {completed} از {len(segments)} بخش"
                     with db() as conn:
                         conn.execute(
                             "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
-                            (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت (ElevenLabs)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
+                            (progress, message, int(time.time()), jid),
                         )
-                    await remote_update_job(jid, authorization, {
-                        "progress": 50 + int(45 * (index + 1) / max(1, len(segments))),
-                        "message": f"در حال تولید صوت (ElevenLabs)، بخش {index + 1} از {len(segments)}",
-                    })
-                response = await client.post(
-                    "https://api.elevenlabs.io/v1/text-to-speech/" + voice,
-                    headers={"xi-api-key": key, "Accept": "audio/mpeg", "Content-Type": "application/json"},
-                    json={
-                        "text": chunk,
-                        "model_id": os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"),
-                        "voice_settings": {"stability": 0.42, "similarity_boost": 0.78},
-                    },
-                )
-                response.raise_for_status()
-                if not response.content:
-                    raise RuntimeError("ElevenLabs returned an empty audio segment")
-                output.append(response.content)
-        audio = b"".join(output)
-        if len(audio) < 2048:
-            raise RuntimeError("ElevenLabs returned an empty audio file")
-        return audio
+                    try:
+                        await remote_update_job(jid, authorization, {
+                            "progress": progress,
+                            "message": message,
+                        })
+                    except Exception as exc:
+                        print(f"AVA TTS progress update warning: {str(exc)[:120]}")
+            return data
 
-    for index, (chunk, speaker) in enumerate(segments):
-        neural_voice = edge_voice_for(speaker, voice_id, dialogue)
-        if jid:
-            with db() as conn:
-                conn.execute(
-                    "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
-                    (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت رایگان (Edge TTS)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
-                )
-            await remote_update_job(jid, authorization, {
-                "progress": 50 + int(45 * (index + 1) / max(1, len(segments))),
-                "message": f"در حال تولید صوت رایگان (Edge TTS)، بخش {index + 1} از {len(segments)}",
-            })
-        data = await synthesize_edge_with_retry(chunk, neural_voice, AUDIO_DIR)
-        output.append(data)
-        if index < len(segments) - 1:
-            await asyncio.sleep(0.7)
-
+    # asyncio.gather preserves input order even when requests finish out of order.
+    output = await asyncio.gather(
+        *(synthesize_one(index, chunk, speaker) for index, (chunk, speaker) in enumerate(segments))
+    )
     audio = b"".join(output)
     if len(audio) < 2048:
         raise RuntimeError("Persian neural TTS returned an empty audio file")
