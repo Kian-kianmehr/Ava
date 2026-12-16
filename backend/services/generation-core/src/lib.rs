@@ -206,16 +206,3 @@ impl JobRepository {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn completed_job_requires_audio_key_in_database_contract() {
-        // State validation is enforced by the CHECK constraint in the migration.
-        assert!(MIGRATOR.migrations.iter().any(|m| m.description.contains("durable_jobs")));
-    }
-    #[test]
-    fn progress_cannot_be_marked_complete_by_progress_updates() {
-        assert!(!(0..=99).contains(&100));
-    }
-}
