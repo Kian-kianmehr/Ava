@@ -43,7 +43,8 @@ function looksLikeHtml(text: string): boolean {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!baseUrl) throw new ApiError("VITE_API_BASE_URL تنظیم نشده است", 0, false);
   const controller = new AbortController();
-  const timeoutMs = path.startsWith("/auth/") ? 120000 : 30000;
+  // Generation job status can briefly wait for a sleeping Render service to wake.
+  const timeoutMs = path.startsWith("/auth/") || path.startsWith("/generation/jobs/") ? 120000 : 30000;
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -149,7 +150,19 @@ export const api = {
     const headers = new Headers();
     const token = getAccessToken();
     if (token) headers.set("Authorization", "Bearer " + token);
-    const response = await fetch(baseUrl + path, { headers });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 180000);
+    let response: Response;
+    try {
+      response = await fetch(baseUrl + path, { headers, signal: controller.signal });
+    } catch (error) {
+      if ((error as any)?.name === "AbortError") {
+        throw new ApiError("دریافت فایل صوتی بیش از زمان مجاز طول کشید؛ می‌توانید دوباره تلاش کنید", 0, true, undefined, "audio_timeout");
+      }
+      throw new ApiError("ارتباط هنگام دریافت فایل صوتی قطع شد؛ تلاش مجدد امن است", 0, true, undefined, "audio_network");
+    } finally {
+      window.clearTimeout(timer);
+    }
     if (!response.ok) {
       const text = await response.text();
       let detail = text;
