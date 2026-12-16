@@ -1,0 +1,125 @@
+name: AVA production end-to-end verification
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "backend/services/generation-service/app/**"
+      - "backend/services/generation-service/Dockerfile"
+      - ".github/workflows/production-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ava-production-e2e
+  cancel-in-progress: false
+
+jobs:
+  production-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GATEWAY_URL: https://ava-api-gateway-4vux.onrender.com
+      GENERATION_URL: https://ava-generation-service-4vux.onrender.com
+    steps:
+      - name: Install audio validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg jq
+
+      - name: Verify deployed services and generate a real Persian podcast
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking generation health..."
+          health="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS "$GENERATION_URL/health")"
+          echo "$health" | jq .
+          echo "$health" | jq -e '.status == "ok" and .version == "1.9.7" and .free_generation_available == true' >/dev/null
+
+          echo "Checking generation readiness..."
+          readiness="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS "$GENERATION_URL/readiness")"
+          echo "$readiness" | jq .
+          echo "$readiness" | jq -e '.basic_generation_available == true and .free_generation_available == true' >/dev/null
+
+          echo "Checking gateway and all upstream services..."
+          gateway_health="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS "$GATEWAY_URL/health")"
+          echo "$gateway_health" | jq .
+          echo "$gateway_health" | jq -e '.status == "ok" and ([.services[]?.status] | all(. == "ok"))' >/dev/null
+
+          echo "Creating a guest session..."
+          auth_json="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS -X POST "$GATEWAY_URL/auth/guest" -H 'Content-Type: application/json' -d '{}')"
+          token="$(echo "$auth_json" | jq -er '.access_token')"
+          test -n "$token"
+
+          echo "Submitting a new real 20-minute, single-speaker Persian job..."
+          job_json="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS -X POST "$GATEWAY_URL/generation/jobs" \
+            -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' \
+            -d '{"topic":"چرا خواب می‌بینیم و مغز هنگام خواب چه کاری انجام می‌دهد؟","duration_minutes":20,"format":"مستند","tone":"هوشمند و خودمانی","audience":"علاقه‌مندان کنجکاو","speakers":1,"voice_id":"fa-default","sources":[]}')"
+          job_id="$(echo "$job_json" | jq -er '.id')"
+          echo "Production E2E job ID: $job_id"
+          echo "$job_json" | jq '{id,status,progress,message}'
+
+          echo "Polling real job status (maximum 40 minutes)..."
+          final_status=""
+          for attempt in $(seq 1 120); do
+            job_status="$(curl --retry 3 --retry-delay 3 --retry-all-errors -fsS \
+              -H "Authorization: Bearer $token" \
+              "$GATEWAY_URL/generation/jobs/$job_id")"
+            final_status="$(echo "$job_status" | jq -r '.status // "unknown"')"
+            echo "Poll $attempt: $(echo "$job_status" | jq -c '{status,progress,message,error}')"
+
+            if [ "$final_status" = "completed" ]; then
+              break
+            fi
+            if [ "$final_status" = "failed" ]; then
+              echo "Generation failed: $(echo "$job_status" | jq -r '.error // .message // "unknown error"')"
+              exit 1
+            fi
+            sleep 20
+          done
+
+          if [ "$final_status" != "completed" ]; then
+            echo "Timed out waiting for the job. Last status: $final_status"
+            exit 1
+          fi
+
+          echo "Downloading the actual generated MP3..."
+          audio_path="/tmp/ava-production-e2e-$job_id.mp3"
+          curl --retry 5 --retry-delay 5 --retry-all-errors -fsS \
+            -D /tmp/ava-audio-headers.txt \
+            -H "Authorization: Bearer $token" \
+            "$GATEWAY_URL/generation/jobs/$job_id/audio" \
+            -o "$audio_path"
+
+          grep -Eiq '^content-type:[[:space:]]*audio/mpeg' /tmp/ava-audio-headers.txt
+          file "$audio_path"
+          size_bytes="$(stat -c '%s' "$audio_path")"
+          test "$size_bytes" -gt 0
+
+          probe="$(ffprobe -v error -show_entries format=format_name,duration -of json "$audio_path")"
+          echo "$probe" | jq .
+          format_name="$(echo "$probe" | jq -r '.format.format_name // ""')"
+          duration="$(echo "$probe" | jq -r '.format.duration // "0"')"
+          python - "$format_name" "$duration" <<'PY'
+          import sys
+          formats = sys.argv[1].lower().split(",")
+          duration = float(sys.argv[2])
+          if "mp3" not in formats:
+              raise SystemExit(f"Expected MP3 format, got: {formats}")
+          if duration <= 0:
+              raise SystemExit(f"Invalid audio duration: {duration}")
+          print(f"Validated MP3 duration: {duration:.2f} seconds")
+          PY
+
+          echo "PRODUCTION_E2E_RESULT"
+          echo "job_id=$job_id"
+          echo "status=$final_status"
+          echo "size_bytes=$size_bytes"
+          echo "duration_seconds=$duration"
+          echo "format=$format_name"
+          echo "mime_type=audio/mpeg"
+          echo "audio_validation=passed"
