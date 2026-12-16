@@ -217,7 +217,8 @@ async def script_provider(req: dict, jid: str | None = None) -> dict:
             async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=5)) as client:
                 response = await client.post(agent_url + "/v1/jobs", json=payload, headers=headers)
                 response.raise_for_status()
-                job = response.json()                job_id = job.get("job_id")
+                job = response.json()
+                job_id = job.get("job_id")
                 if not job_id:
                     raise RuntimeError("Ava Agent returned an invalid job response")
                 deadline = time.monotonic() + 900
@@ -439,7 +440,8 @@ async def audio_provider(script: str, req: dict, jid: str | None = None) -> byte
                     (50 + int(45 * (index + 1) / max(1, len(segments))), f"در حال تولید صوت رایگان (Edge TTS)، بخش {index + 1} از {len(segments)}", int(time.time()), jid),
                 )
         data = await synthesize_edge_with_retry(chunk, neural_voice, AUDIO_DIR)
-        output.append(data)        if index < len(segments) - 1:
+        output.append(data)
+        if index < len(segments) - 1:
             await asyncio.sleep(0.7)
 
     audio = b"".join(output)
