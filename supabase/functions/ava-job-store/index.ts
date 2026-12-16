@@ -75,6 +75,21 @@ Deno.serve(async (req: Request) => {
         return json({ detail: "درخواست منقضی شده است" }, 404);
       }
 
+      if (url.searchParams.get("signed") === "1") {
+        if (!job.audio_storage_key) return json({ detail: "فایل صوتی پیدا نشد" }, 404);
+        const { data, error: signedError } = await supabase.storage
+          .from("ava-audio")
+          .createSignedUrl(job.audio_storage_key, 60 * 60, {
+            download: `ava-${id}.mp3`,
+          });
+        if (signedError || !data?.signedUrl) {
+          console.error("AVA signed audio URL error", signedError?.message || "missing signed URL");
+          return json({ detail: "ساخت لینک امن فایل صوتی ناموفق بود" }, 502);
+        }
+        return json({ signed_url: data.signedUrl, expires_in: 3600 });
+      }
+
+      // Legacy direct-download mode remains available for compatibility.
       if (url.searchParams.get("audio") === "1") {
         if (!job.audio_storage_key) return json({ detail: "فایل صوتی پیدا نشد" }, 404);
         const { data, error: downloadError } = await supabase.storage
