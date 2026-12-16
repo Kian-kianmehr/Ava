@@ -127,6 +127,7 @@ export default function App() {
   useEffect(() => {
     if (!job || !["queued", "processing"].includes(job.status)) return;
     let active = true;
+    let timer: number | undefined;
     const poll = async () => {
       try {
         const latest = await api.job(job.id);
@@ -135,12 +136,22 @@ export default function App() {
           setError("");
         }
       } catch (e) {
-        if (active) setError(e instanceof Error ? "ارتباط موقت با وضعیت تولید قطع شد؛ پیگیری ادامه دارد. " + e.message : "ارتباط موقت با وضعیت تولید قطع شد؛ پیگیری ادامه دارد.");
+        // A temporary status-request failure must not look like a failed podcast.
+        // Keep the current job on screen and retry after this request settles.
+        if (active) {
+          console.warn("[AVA_JOB_POLL_RETRY]", e);
+          setError("");
+        }
+      } finally {
+        // Schedule only after the previous request settles; never overlap polls.
+        if (active) timer = window.setTimeout(poll, 5000);
       }
     };
-    const timer = window.setInterval(poll, 2500);
     void poll();
-    return () => { active = false; window.clearInterval(timer); };
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [job?.id, job?.status]);
 
   useEffect(() => {
