@@ -1,32 +1,65 @@
 # AVA Generation Core — Experimental Durable Path
 
-## What this is
-Rust owns durable job state in PostgreSQL (leases, retries, events).
-Python generation-service still runs Persian script + Edge/ElevenLabs TTS via `POST /internal/generate`.
+**Branch:** `rust-migration/phase-1-persistence`  
+**Status:** experimental / not production cutover
 
-## Required env
-- `DATABASE_URL` — Postgres connection string
-- `PYTHON_GENERATION_URL` — base URL of generation-service (e.g. http://generation:8000)
-- `INTERNAL_SERVICE_TOKEN` — shared secret; must match generation-service
-- `WORKER_CONCURRENCY` — default 2
-- `LISTEN_ADDR` — default 0.0.0.0:8080
+## What works in this branch
 
-## Generation-service env
-- `INTERNAL_SERVICE_TOKEN` — same secret
+### Rust (`backend/services/generation-core`)
+- `JobRepository` on PostgreSQL: create, claim (`SKIP LOCKED`), heartbeat, progress, sections, complete, fail/retry, cancel
+- Binary `ava-generation-api` (Axum):
+  - `POST /generation/jobs`
+  - `GET /generation/jobs/{id}`
+  - `POST /generation/jobs/{id}/cancel`
+  - `GET /health`
+- Worker loop claims jobs and calls Python `POST /internal/generate`
+- Dockerfile multi-stage build for the binary
+- CI workflow builds release binary + runs Postgres integration tests
+
+### Python adapter
+- `app/internal_adapter.py` exposes `POST /internal/generate`
+- `app/main.py` bootstraps production generation logic and registers the adapter
+
+## Required environment
+
+Rust service:
+- `DATABASE_URL` (Postgres)
+- `PYTHON_GENERATION_URL` (generation-service base URL)
+- `INTERNAL_SERVICE_TOKEN`
+- `WORKER_CONCURRENCY` (default 2)
+- `LISTEN_ADDR` (default `0.0.0.0:8080`)
+
+Python generation-service:
+- `INTERNAL_SERVICE_TOKEN` (same value)
 - existing TTS/script keys unchanged
 
 ## Local smoke
+
 ```bash
+# Postgres
 export DATABASE_URL=postgres://ava:ava@localhost:5432/ava
 export PYTHON_GENERATION_URL=http://127.0.0.1:8000
 export INTERNAL_SERVICE_TOKEN=dev-token
+
+cd backend/services/generation-core
 cargo run --release --bin ava-generation-api
 ```
 
-## API
-- `POST /generation/jobs` + Bearer
-- `GET /generation/jobs/{id}`
-- `POST /generation/jobs/{id}/cancel`
-- `GET /health`
+## What is NOT done (production blockers)
 
-Production cutover still requires Render DATABASE_URL, durable audio bucket, and gateway routing switch.
+1. No Render service yet with `DATABASE_URL` wired
+2. No durable object storage for MP3 (still local disk /tmp on free tier)
+3. API gateway not switched to Rust for `/generation/*`
+4. Frontend not pointed at experimental service
+5. Full E2E (Persian job → restart worker → MP3 download) not verified in production
+6. Do not merge to `master` until CI is green and the above are addressed
+
+## Architecture (experimental)
+
+```
+Frontend → (optional) Gateway → ava-generation-api (Rust/Postgres)
+                                      │
+                                      ├─ claim / lease / progress
+                                      └─ POST Python /internal/generate
+                                              └─ script + Edge/ElevenLabs TTS
+```
