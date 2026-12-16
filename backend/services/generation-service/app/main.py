@@ -60,7 +60,7 @@ _TTS_SPEC.loader.exec_module(_TTS)
 synthesize_edge_with_retry = _TTS.synthesize_edge_with_retry
 
 from fastapi import FastAPI, HTTPException, Header
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, RedirectResponse
 from pydantic import BaseModel, Field
 
 DB = os.getenv("GENERATION_DB_PATH", "/tmp/ava-jobs.sqlite3")
@@ -808,11 +808,15 @@ async def get_audio(jid: str, authorization: str = Header(default="")):
     if JOB_STORE_URL:
         remote = await job_store_request("GET", authorization, params={"id": jid})
         if remote and remote.get("status") == "completed" and remote.get("audio_storage_key"):
-            audio = await job_store_request("GET", authorization, params={"id": jid, "audio": "1"})
-            if audio:
-                return Response(
-                    content=audio, media_type="audio/mpeg",
-                    headers={"Content-Disposition": f'attachment; filename="ava-{jid}.mp3"'},
+            signed = await job_store_request("GET", authorization, params={"id": jid, "signed": "1"})
+            signed_url = signed.get("signed_url") if isinstance(signed, dict) else None
+            if signed_url:
+                # Redirect the browser to Supabase's short-lived signed URL.
+                # Avoid buffering the complete MP3 through Edge Function and Render.
+                return RedirectResponse(
+                    url=signed_url,
+                    status_code=302,
+                    headers={"Cache-Control": "private, no-store"},
                 )
     with db() as conn:
         r = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
