@@ -239,20 +239,36 @@ def _build_free_paired(display: str) -> tuple[str, str]:
     return display_n, tts_n
 
 def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
-    """Reject placeholder/filler scripts before any audio is synthesized."""
+    """Reject short, repetitive, and meta-template scripts before TTS."""
     problems: list[str] = []
     text = (script or "").strip()
     words = re.findall(r"[\w\u200c]+", text, flags=re.UNICODE)
     minimum_words = max(1200, duration_minutes * 60)
     if len(words) < minimum_words:
         problems.append(f"script too short: {len(words)} words; expected at least {minimum_words}")
-    sentences = [re.sub(r"[\s،؛,.!?؟:]+", " ", x).strip().lower() for x in re.split(r"(?<=[.!?؟])\s+|\n+", text) if len(x.strip()) > 35]
+    sentences = [
+        re.sub(r"[\s،؛,.!?؟:]+", " ", x).strip().lower()
+        for x in re.split(r"(?<=[.!?؟])\s+|\n+", text)
+        if len(x.strip()) > 35
+    ]
     counts: dict[str, int] = {}
     for sentence in sentences:
         counts[sentence] = counts.get(sentence, 0) + 1
     if any(count >= 3 for count in counts.values()):
         problems.append("repeated sentences detected")
-    filler = ("در بخش ", "نکته کلیدی در ", "برای این بخش، یک مثال کافی نیست", "از زاویه این بخش حرف می‌زنیم تا از تکرار کلی‌گویی فاصله بگیریم")
+    meta_patterns = (
+        "پاسخ پایه باید مستقیم باشد", "سازوکار یعنی بگوییم",
+        "یک مثال مشخص", "خروجی خوب تصویر دقیق‌تر",
+        "پرسش اصلی: درباره", "محدوده بحث را روشن می‌کنیم",
+        "برای این بخش، یک مثال کافی نیست", "از زاویه این بخش حرف می‌زنیم",
+    )
+    if sum(text.count(pattern) for pattern in meta_patterns) >= 2:
+        problems.append("meta-instruction/template prose detected")
+    filler = (
+        "در بخش ", "نکته کلیدی در ",
+        "برای این بخش، یک مثال کافی نیست",
+        "از زاویه این بخش حرف می‌زنیم تا از تکرار کلی‌گویی فاصله بگیریم",
+    )
     if sum(text.count(phrase) for phrase in filler) >= 12:
         problems.append("template-style filler detected")
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if len(p.strip()) > 180]
@@ -308,6 +324,9 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
                         if not isinstance(script, str) or len(script.strip()) < 200:
                             raise RuntimeError("Ava Agent completed without a valid podcast script")
                         if result.get("tts_script") and result.get("display_script"):
+                            issues = validate_generated_script(result["display_script"], int(req["duration_minutes"]))
+                            if issues:
+                                raise RuntimeError("Ava Agent script failed quality checks: " + "; ".join(issues))
                             return {"display_script": result["display_script"], "tts_script": result["tts_script"], "source": "ava-agent"}
                         issues = validate_generated_script(script, int(req["duration_minutes"]))
                         if issues:
@@ -327,6 +346,10 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
         try:
             async with httpx.AsyncClient(timeout=240) as client:
                 for index in range(section_count):
+                    prior_context = "\n\n".join(
+                        f"بخش قبلی {i + 1}: {section[-1400:]}"
+                        for i, section in enumerate(sections[-6:])
+                    ) or "هنوز بخشی تولید نشده است."
                     prompt = (
                         f"You are writing a high-quality Persian podcast script.\n"
                         f"Section {index + 1} of {section_count}.\n"
@@ -336,9 +359,15 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
                         f"Audience: {req['audience']}\n"
                         f"Speakers: {'two hosts' if dialogue else 'one host'}\n"
                         f"Target episode length: {req['duration_minutes']} minutes.\n"
+                        f"Previously covered — do not repeat these facts, examples, explanations, or conclusions:\n{prior_context}\n"
+                        f"Answer-first requirement: state the direct answer to the user's topic in the opening, not a discussion about how to answer it.\n"
                         f"{style}\n\n"
                         f"STRICT RULES:\n"
                         f"- Write ONLY this section in natural spoken Persian.\n"
+                        f"- Every paragraph must deliver topic-specific information, not meta-commentary about the question or writing process.\n"
+                        f"- Explain concrete mechanisms, evidence, examples, counterexamples, and uncertainty where relevant.\n"
+                        f"- Never invent studies, statistics, quotations, or sources. Qualify uncertain claims.\n"
+                        f"- The opening section must answer the exact question within its first 2-3 sentences.\n"
                         f"- Do NOT repeat previous ideas or pad with filler.\n"
                         f"- Each section must add a NEW angle or example.\n"
                         f"- Aim for roughly 450-650 spoken words.\n"
@@ -402,9 +431,9 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
                     "message": "سرویس هوش مصنوعی موقتاً در دسترس نبود؛ استفاده از مسیر جایگزین",
                 })
 
-    # Default TRUE so the product still works when Agent/OpenAI fail at runtime.
-    # Only an explicit false-like value disables the local structured fallback.
-    allow_fallback = os.getenv("AVA_ALLOW_TEMPLATE_FALLBACK", "true").strip().lower() not in ("0", "false", "no")
+    # Default FALSE: do not silently ship meta-template content when quality providers fail.
+    # Local fallback is opt-in and still passes the same duration/content validation.
+    allow_fallback = os.getenv("AVA_ALLOW_TEMPLATE_FALLBACK", "false").strip().lower() not in ("0", "false", "no")
     if not allow_fallback:
         raise RuntimeError("تولید متن باکیفیت در دسترس نیست؛ سرویس Agent یا OpenAI را بررسی کنید. از تولید متن قالبی و تکراری جلوگیری شد.")
     if jid:
