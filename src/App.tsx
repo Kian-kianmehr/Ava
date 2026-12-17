@@ -158,20 +158,20 @@ export default function App() {
     if (job?.status !== "completed") return;
     const audioPath = job.audio_url || `/generation/jobs/${job.id}/audio`;
     let cancelled = false;
-    let url = "";
+    let objectUrl = "";
     setAudioUrl("");
-    api.audio(audioPath).then(result => {
-      url = result;
+    api.playbackUrl(audioPath).then(result => {
+      if (result.startsWith("blob:")) objectUrl = result;
       if (!cancelled) {
         setAudioUrl(result);
         setError("");
-      } else URL.revokeObjectURL(result);
+      } else if (result.startsWith("blob:")) URL.revokeObjectURL(result);
     }).catch(e => {
       if (!cancelled) setError(e instanceof Error ? e.message : "دریافت فایل صوتی ناموفق بود");
     });
     return () => {
       cancelled = true;
-      if (url) URL.revokeObjectURL(url);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [job?.status, job?.id, job?.audio_url]);
 
@@ -257,6 +257,20 @@ export default function App() {
     setCurrentTime(0);
   };
 
+  const downloadAudio = async () => {
+    if (!job) return;
+    const audioPath = job.audio_url || `/generation/jobs/${job.id}/audio`;
+    try {
+      const blobUrl = await api.audio(audioPath + (audioPath.includes("?") ? "&" : "?") + "download=1");
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = "ava-podcast.mp3";
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "دانلود فایل صوتی ناموفق بود");
+    }
+  };
   const createAnother = () => {
     resetPlayer();
     setJob(null);
@@ -473,9 +487,9 @@ export default function App() {
                         <button type="button" className="player-icon-btn" onClick={resetPlayer} aria-label="از اول">
                           <RotateCcw size={18} />
                         </button>
-                        <a className="player-icon-btn" href={audioUrl} download="ava-podcast.mp3" aria-label="دانلود">
+                        <button type="button" className="player-icon-btn" onClick={downloadAudio} aria-label="دانلود">
                           <Download size={18} />
-                        </a>
+                        </button>
                       </div>
                     </>
                   ) : (

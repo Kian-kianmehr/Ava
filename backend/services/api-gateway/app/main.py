@@ -17,6 +17,12 @@ origins=[x.strip() for x in os.getenv('CORS_ORIGINS','https://ava-podcast-maker.
 app.add_middleware(CORSMiddleware,allow_origins=origins,allow_credentials=True,allow_methods=['GET','POST','PUT','PATCH','DELETE','OPTIONS'],allow_headers=['Authorization','Content-Type','Accept','X-Request-ID'])
 @app.get('/health')
 async def health():
+ # Liveness only. Upstream probes belong on /ready — a 503 here makes Render
+ # restart the gateway whenever a free-tier dependency is cold, which looks
+ # like a total API outage to the frontend.
+ return {'service':'api-gateway','status':'ok'}
+@app.get('/ready')
+async def ready():
  checks={}
  for name,url in SERVICES.items():
   try:

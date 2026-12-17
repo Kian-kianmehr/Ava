@@ -94,11 +94,21 @@ def test_arabic_to_persian_characters():
     assert "ي" not in out and "ك" not in out
 
 
-def test_half_space_insertion():
-    raw = "می رود و نمی آید کتاب ها بزرگ تر"
-    out = _norm.normalize_persian(raw)
-    assert "می‌" in out
-    assert "‌ها" in out or "کتاب‌ها" in out
+def test_half_space_does_not_split_real_words():
+    out = _norm.normalize_persian("دختر بهتر دفتر چتر متر کشور کتابها")
+    for word in ("دختر", "بهتر", "دفتر", "چتر", "متر", "کشور", "کتابها"):
+        assert word in out
+    assert "دخ‌تر" not in out
+    assert "به‌تر" not in out
+    assert "دف‌تر" not in out
+
+
+def test_half_space_joins_separated_suffix_only():
+    out = _norm.normalize_persian("می رود و نمی آید کتاب ها و بزرگ ترین")
+    assert "می‌رود" in out or "می‌" in out
+    assert "نمی‌" in out
+    assert "کتاب‌ها" in out
+    assert "بزرگ‌ترین" in out
 
 
 def test_repeated_spaces_and_punctuation():

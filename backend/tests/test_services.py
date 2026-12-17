@@ -119,7 +119,9 @@ def test_generation_readiness_truthfully_reports_demo_fallback(monkeypatch):
  assert health['script_provider']=='local_template'
  assert ready['mode']=='free_fallback'
  assert ready['status']=='degraded'
- assert ready['basic_generation_available'] is True
+ assert ready['basic_generation_available'] is False
+ assert ready['free_generation_available'] is False
+ assert health['template_fallback_enabled'] is False
  assert ready['fallback_script_is_template'] is True
  assert 'OPENAI_API_KEY' in ready['missing_optional_configuration']
  assert any('template' in note.lower() for note in ready['notes'])

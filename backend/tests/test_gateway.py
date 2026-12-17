@@ -15,6 +15,15 @@ def test_gateway_routes_to_service(monkeypatch):
 def test_gateway_unknown_route():assert TestClient(gateway.app).get('/unknown/thing').status_code==404
 
 
+def test_gateway_health_is_liveness_not_upstream_probe():
+    response = TestClient(gateway.app).get("/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["service"] == "api-gateway"
+    assert body["status"] == "ok"
+    assert "services" not in body
+
+
 def test_gateway_cors_allows_frontend_request_id_header():
     response = TestClient(gateway.app).options(
         "/auth/login",

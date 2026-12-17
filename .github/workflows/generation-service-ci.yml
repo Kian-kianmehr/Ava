@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [master]
   push:
-    branches: [fix/production-generation-engine]
+    branches: [master, fix/production-generation-engine]
 
 jobs:
   generation-service:

@@ -216,7 +216,8 @@ def local_persian_script(req: dict[str, Any]) -> str:
     else:
         blocks = [f"سلام. امروز درباره «{topic}» حرف می‌زنیم. لحن این قسمت {tone} است و روی توضیح واقعی متمرکز می‌مانیم."]
         for title, paras in chosen:
-            blocks.append(f"{title}.\n{" ".join(paras[:max_paras])}")
+            body = " ".join(paras[:max_paras])
+            blocks.append(f"{title}.\n{body}")
         blocks.append(
             f"جمع‌بندی. درباره «{topic}» کوشیدیم اول پاسخ بدهیم، بعد سازوکار و شواهد را باز کنیم و محدودیت‌ها را پنهان نکنیم."
         )

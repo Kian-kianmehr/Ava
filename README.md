@@ -38,10 +38,14 @@ Set `VITE_API_BASE_URL` to the gateway (local or production).
 
 - `JWT_SECRET` — auth + ownership (required)  
 - `OPENAI_API_KEY` / `AVA_AGENT_*` — preferred script providers (optional)  
-- `AVA_ALLOW_TEMPLATE_FALLBACK` — default `true`; set `false` to hard-fail without AI  
-- `AUDIO_STORAGE_DIR` — default `/tmp/ava-audio` (ephemeral on Render free)  
+- `AVA_ALLOW_TEMPLATE_FALLBACK` — default `false`. Set `true` only to allow the short seeded local script. Unknown topics still fail instead of filler.  
+- `AUDIO_STORAGE_DIR` — local cache; durable audio is Supabase when `AVA_JOB_STORE_URL` is set  
 - `JOB_TTL_SECONDS` — default 14400 (4h cleanup)  
 - `CORS_ORIGINS` — frontend origins  
+
+Gateway `GET /health` is liveness and always returns 200 when the process is up. Dependency status is `GET /ready` and may be 503 while free-tier services are cold. Do not point Render health checks at `/ready`.
+
+Playback uses `GET /generation/jobs/{id}/audio?meta=1` (signed https URL for the player). Download uses the same path with `download=1`, proxied as audio bytes so the browser is not sent cross-origin to Storage.
 
 Secrets must never be committed. Configure them in Render dashboard.
 

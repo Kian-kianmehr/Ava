@@ -175,6 +175,19 @@ export const api = {
       window.clearTimeout(timer);
     }
   },
+  /** Prefer a signed https URL for the media element; blob-fetch if the server has no meta endpoint. */
+  playbackUrl: async (path: string) => {
+    const join = path.includes("?") ? "&" : "?";
+    try {
+      const meta = await request<{ signed_url?: string }>(path + join + "meta=1");
+      if (meta && typeof meta.signed_url === "string" && meta.signed_url.startsWith("https://")) {
+        return meta.signed_url;
+      }
+    } catch {
+      /* Older deployments return audio bytes for this query. Fall back below. */
+    }
+    return api.audio(path);
+  },
   // Social / discovery
   home: () => request<{
     trending: Podcast[]; recent: Podcast[]; from_following: Podcast[];
