@@ -14,4 +14,4 @@ RUN set -eux; \
   python -m compileall -q app; \
   python -c "from app.main import app; assert app is not None"
 EXPOSE 8005
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port \${PORT:-8005}"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8005}"]
