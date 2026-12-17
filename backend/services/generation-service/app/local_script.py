@@ -179,48 +179,6 @@ def _match_seed(topic: str):
         return _seed_ocean(topic)
     return None
 
-def _generic_answer_first(topic: str, tone: str):
-    T = topic
-    return [
-        ("صورت‌بندی مسئله", [
-            f"پرسش اصلی: درباره «{T}» دقیقاً چه چیز را می‌خواهیم بفهمیم؟ سازوکار، علت، پیامد یا مرز نادانسته‌ها؟",
-            f"پاسخ مفید با تعریف عملی شروع می‌شود تا بشود مشاهده یا استدلال کرد.",
-            f"محدوده بحث را روشن می‌کنیم تا از پراکنده‌گویی جلوگیری شود.",
-        ]),
-        ("پاسخ پایه", [
-            f"پاسخ پایه باید مستقیم باشد: اول توضیح اصلی درباره «{T}»، بعد جزئیات.",
-            f"اگر پدیده چندلایه است، لایه غالب را اول می‌گوییم و بعد شرط‌ها و استثناها را.",
-            f"ادعا را به مشاهده قابل‌بررسی وصل می‌کنیم.",
-        ]),
-        ("سازوکار", [
-            f"سازوکار یعنی بگوییم اجزا چگونه به هم وصل می‌شوند.",
-            f"برای «{T}» ورودی، فرآیند و خروجی قابل مشاهده را مشخص می‌کنیم.",
-            f"سازوکار روشن امکان پیش‌بینی در شرایط تازه را می‌دهد.",
-        ]),
-        ("شواهد و مثال", [
-            f"یک مثال مشخص «{T}» را زمین‌گیر می‌کند.",
-            f"مثال دوم را متفاوت انتخاب می‌کنیم تا دامنه توضیح معلوم شود.",
-            f"مثال نقض دامنه ادعا را محدود می‌کند نه اینکه انکار شود.",
-        ]),
-        ("توضیح‌های رقیب", [
-            f"اگر چند توضیح رایج هست، باید گفت کدام شواهد قوی‌تری دارد.",
-            f"گاهی دو توضیح در دامنه‌های متفاوت هر دو مفیدند.",
-            f"تمایز همبستگی و علت جلوی نتیجه‌گیری شتاب‌زده را می‌گیرد.",
-        ]),
-        ("محدودیت دانش", [
-            f"بخشی از پاسخ صادقانه این است که کجا داده کم است یا اجماع نیست.",
-            f"نمی‌دانیم‌ها را صریح می‌گوییم تا با حدس قاطع پر نشوند.",
-        ]),
-        ("پیامد عملی", [
-            f"فهم «{T}» وقتی می‌ارزد که روی تصمیم یا انتظار روزمره اثر بگذارد.",
-            f"یک اقدام کوچک قابل‌آزمایش بهتر از توصیه کلی است.",
-        ]),
-        ("جمع‌بندی", [
-            f"خلاصه: درباره «{T}» چه چیزی را با اطمینان نسبی می‌دانیم و چه چیزی باز است؟",
-            f"خروجی خوب تصویر دقیق‌تر و سؤال بهتر است نه حکم نهایی نمایشی.",
-        ]),
-    ]
-
 def local_persian_script(req: dict[str, Any]) -> str:
     topic = _clean_topic(str(req.get("topic") or ""))
     duration = max(5, min(60, int(req.get("duration_minutes") or 20)))
@@ -230,7 +188,11 @@ def local_persian_script(req: dict[str, Any]) -> str:
     target_words = max(400, int(duration * 100))
     soft_cap = int(duration * 145)
     seed = _match_seed(topic)
-    sections = seed if seed else _generic_answer_first(topic, tone)
+    if not seed:
+        raise RuntimeError(
+            "برای این موضوع محتوای محلیِ مستند و قابل‌اتکا نداریم؛ سرویس پژوهش یا مدل زبانی باید در دسترس باشد."
+        )
+    sections = seed
     if duration <= 20:
         max_sections, max_paras = min(8, len(sections)), 3
     elif duration <= 30:
@@ -261,15 +223,6 @@ def local_persian_script(req: dict[str, Any]) -> str:
     blocks = _unique_blocks(blocks)
     full = f"پادکست درباره {topic}\n\n" + "\n\n".join(blocks)
     words = len(full.split())
-    if words < int(target_words * 0.75) and len(sections) > max_sections:
-        for title, paras in sections[max_sections:]:
-            if words >= target_words:
-                break
-            chunk = f"{title}.\n{" ".join(paras[:max_paras])}"
-            if _fp(chunk) in _fp(full):
-                continue
-            full += "\n\n" + chunk
-            words = len(full.split())
     if words > soft_cap:
         parts, trimmed, w = full.split("\n\n"), [], 0
         for p in parts:

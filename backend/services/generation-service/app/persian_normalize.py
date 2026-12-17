@@ -66,7 +66,79 @@ _PRONUNCIATION_HINTS = [
     (r"(?i)\bAI\b", "اِی‌آی"),
     (r"(?i)\bGPT\b", "جی‌پی‌تی"),
     (r"(?i)\bGPS\b", "جی‌پی‌اِس"),
+    (r"(?i)\bGoogle\b", "گوگل"),
+    (r"(?i)\bMicrosoft\b", "مایکروسافت"),
+    (r"(?i)\bApple\b", "اَپِل"),
+    (r"(?i)\bAmazon\b", "اَمِزون"),
+    (r"(?i)\bMeta\b", "مِتا"),
+    (r"(?i)\bClaude\b", "کلاود"),
+    (r"(?i)\bGemini\b", "جِمِنای"),
+    (r"(?i)\bLlama\b", "لاما"),
+    (r"(?i)\bDeepSeek\b", "دیپ‌سیک"),
+    (r"(?i)\bMidjourney\b", "میدجرنی"),
+    (r"(?i)\bDALL[- ]?E\b", "دالی"),
+    (r"(?i)\bSora\b", "سورا"),
+    (r"(?i)\bNLP\b", "اِن‌اِل‌پی"),
+    (r"(?i)\bML\b", "اِم‌اِل"),
+    (r"(?i)\bIoT\b", "آی‌اوتی"),
+    (r"(?i)\bURL\b", "یو‌آر‌اِل"),
+    (r"(?i)\bSSH\b", "اِس‌اِس‌اِچ"),
+    (r"(?i)\bTCP\b", "تی‌سی‌پی"),
+    (r"(?i)\bIP\b", "آی‌پی"),
+    (r"(?i)\bDNS\b", "دی‌اِن‌اِس"),
+    (r"(?i)\bOAuth\b", "اُاُث"),
+    (r"(?i)\bSDK\b", "اِس‌دی‌کِی"),
+    (r"(?i)\bCLI\b", "سی‌اِل‌آی"),
+    (r"(?i)\bUI\b", "یو‌آی"),
+    (r"(?i)\bUX\b", "یو‌اِکس"),
+    (r"(?i)\bIDE\b", "آی‌دی‌اِی"),
+    (r"(?i)\bDevOps\b", "دِوآپس"),
+    (r"(?i)\bDocker\b", "داکِر"),
+    (r"(?i)\bKubernetes\b", "کوبِرنِتیز"),
+    (r"(?i)\bPostgreSQL\b", "پُستگرِس‌کیو‌اِل"),
+    (r"(?i)\bMySQL\b", "مای‌اِس‌کیو‌اِل"),
+    (r"(?i)\bSQLite\b", "اِس‌کیو‌لایت"),
+    (r"(?i)\bSupabase\b", "سوپابِیس"),
+    (r"(?i)\bFirebase\b", "فایربِیس"),
+    (r"(?i)\bFastAPI\b", "فَست‌اِی‌پی‌آی"),
+    (r"(?i)\bDjango\b", "جَنگو"),
+    (r"(?i)\bFlask\b", "فِلَسک"),
+    (r"(?i)\bReact\b", "ری‌اَکت"),
+    (r"(?i)\bNext\.js\b", "نِکست جی‌اِس"),
+    (r"(?i)\bNode\.js\b", "نود جی‌اِس"),
+    (r"(?i)\bnpm\b", "اِن‌پی‌اِم"),
+    (r"(?i)\bGitLab\b", "گیت‌لَب"),
+    (r"(?i)\bLinux\b", "لینوکس"),
+    (r"(?i)\bWindows\b", "ویندوز"),
+    (r"(?i)\bmacOS\b", "مَک‌اواس"),
+    (r"(?i)\bAndroid\b", "اَندروید"),
+    (r"(?i)\biOS\b", "آی‌اواس"),
+    (r"(?i)\bTransformer\b", "ترَنسفورمِر"),
+    (r"(?i)\bNeural Network\b", "شبکه عصبی"),
+    (r"(?i)\bMachine Learning\b", "یادگیری ماشین"),
+    (r"(?i)\bDeep Learning\b", "یادگیری عمیق"),
+    (r"(?i)\bDataset\b", "دِیتاسِت"),
+    (r"(?i)\bPrompt\b", "پرامپت"),
+    (r"(?i)\bToken\b", "توکِن"),
+    (r"(?i)\bEmbedding\b", "اِمبِدینگ"),
+    (r"(?i)\bVector\b", "وِکتور"),
+    (r"(?i)\bDatabase\b", "دِیتابِیس"),
+    (r"(?i)\bCloud\b", "کلاود"),
+    (r"(?i)\bServer\b", "سِروِر"),
+    (r"(?i)\bFrontend\b", "فرانت‌اند"),
+    (r"(?i)\bBackend\b", "بَک‌اند"),
+    (r"(?i)\bPodcast\b", "پادکَست"),
+    (r"(?i)\bSpotify\b", "اسپاتیفای"),
+    (r"(?i)\bYouTube\b", "یوتیوب"),
+    (r"(?i)\bElevenLabs\b", "اِلِوِن لَبز"),
+    (r"(?i)\bRender\b", "رِندِر"),
+    (r"(?i)\bSupabase\b", "سوپابِیس"),
 ]
+
+
+def lexicon_size() -> int:
+    """Number of supported English technical/product pronunciation rules."""
+    return len(_PRONUNCIATION_HINTS)
 
 def _expand_spoken_numbers(text: str) -> str:
     text = (text or "").translate(_DIGIT_TRANSLATION)
@@ -89,7 +161,7 @@ def _base_normalize(text:str)->str:
  text=text.translate(_ARABIC_TO_PERSIAN)
  text=re.sub(r"[ \t]+"," ",text);text=re.sub(r"\n{3,}","\n\n",text)
  for pattern,repl in _HALF_SPACE_PATTERNS:text=re.sub(pattern,repl,text)
- text=re.sub(r"([.!?؟،؛:])([^\s\n])",r"\1 \2",text)
+ text=re.sub(r"([!?؟،؛:]|(?<!\d)\.)([^\s\n])",r"\1 \2",text)
  return re.sub(r" {2,}"," ",text).strip()
 def normalize_persian(text:str)->str:
  """Normalize Persian typography but NEVER strip vowel marks."""
