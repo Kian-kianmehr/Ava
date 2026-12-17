@@ -1,0 +1,32 @@
+name: Generation service CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [fix/production-generation-engine]
+
+jobs:
+  generation-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/services/generation-service/requirements.txt
+      - name: Install dependencies
+        working-directory: backend/services/generation-service
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Compile Python modules
+        working-directory: backend/services/generation-service
+        run: python -m compileall -q app
+      - name: Run content quality regression tests
+        working-directory: backend/services/generation-service
+        run: python -m pytest -q
+      - name: Build production Docker image
+        working-directory: backend/services/generation-service
+        run: docker build --tag ava-generation-service:test .
