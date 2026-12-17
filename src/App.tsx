@@ -160,12 +160,12 @@ export default function App() {
     let cancelled = false;
     let objectUrl = "";
     setAudioUrl("");
-    api.playbackUrl(audioPath).then(result => {
-      if (result.startsWith("blob:")) objectUrl = result;
+    api.audio(audioPath).then(result => {
+      objectUrl = result;
       if (!cancelled) {
         setAudioUrl(result);
         setError("");
-      } else if (result.startsWith("blob:")) URL.revokeObjectURL(result);
+      } else URL.revokeObjectURL(result);
     }).catch(e => {
       if (!cancelled) setError(e instanceof Error ? e.message : "دریافت فایل صوتی ناموفق بود");
     });

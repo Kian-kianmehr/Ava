@@ -45,7 +45,7 @@ Set `VITE_API_BASE_URL` to the gateway (local or production).
 
 Gateway `GET /health` is liveness and always returns 200 when the process is up. Dependency status is `GET /ready` and may be 503 while free-tier services are cold. Do not point Render health checks at `/ready`.
 
-Playback uses `GET /generation/jobs/{id}/audio?meta=1` (signed https URL for the player). Download uses the same path with `download=1`, proxied as audio bytes so the browser is not sent cross-origin to Storage.
+Playback and download both use `GET /generation/jobs/{id}/audio` (add `download=1` to force attachment). The generation service fetches Storage itself and returns the MP3, so the browser is not redirected cross-origin. `?meta=1` still returns a signed URL for non-browser clients. Inline signed URLs require the updated `ava-job-store` function.
 
 Secrets must never be committed. Configure them in Render dashboard.
 
