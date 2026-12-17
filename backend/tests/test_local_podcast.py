@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 import importlib.util
 from pathlib import Path
 
@@ -17,20 +18,18 @@ generation = importlib.util.module_from_spec(_MAIN_SPEC)
 _MAIN_SPEC.loader.exec_module(generation)
 
 
-def test_local_script_is_topic_specific_and_duration_sized():
-    request = {"topic": "فلسفه ذهن", "duration_minutes": 20}
-    script = local_persian_script(request)
-    assert "فلسفه ذهن" in script
-    assert len(script.split()) >= 1000
-    assert "شروع و طرح مسئله" in script
-    assert "جمع‌بندی نهایی" in script
+def test_local_script_refuses_unresearched_unknown_topic():
+    with pytest.raises(RuntimeError, match="محتوای محلی"):
+        local_persian_script({"topic": "فلسفه ذهن", "duration_minutes": 20})
 
 
-def test_local_script_scales_to_requested_duration():
+def test_seeded_local_script_never_pads_to_fake_episode_duration():
     short = local_persian_script({"topic": "هوش مصنوعی", "duration_minutes": 20})
     long = local_persian_script({"topic": "هوش مصنوعی", "duration_minutes": 40})
-    assert len(long.split()) > len(short.split()) + 1000
-
+    assert "هوش مصنوعی" in short
+    assert len(long.split()) <= len(short.split()) + 100
+    issues = generation.validate_generated_script(short, 20)
+    assert any(issue.startswith("script too short:") for issue in issues)
 
 def test_audio_provider_uses_persian_neural_voice_without_vendor_key(monkeypatch, tmp_path):
     monkeypatch.setattr(generation, "AUDIO_DIR", tmp_path)
