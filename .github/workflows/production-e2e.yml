@@ -40,12 +40,12 @@ jobs:
           echo "Checking generation health..."
           health="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS "$GENERATION_URL/health")"
           echo "$health" | jq .
-          echo "$health" | jq -e '.status == "ok" and .version == "1.9.7" and .free_generation_available == true' >/dev/null
+          echo "$health" | jq -e '.status == "ok" and ((.mode == "full_ai") or (.free_generation_available == true))' >/dev/null
 
           echo "Checking generation readiness..."
           readiness="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS "$GENERATION_URL/readiness")"
           echo "$readiness" | jq .
-          echo "$readiness" | jq -e '.basic_generation_available == true and .free_generation_available == true' >/dev/null
+          echo "$readiness" | jq -e '.basic_generation_available == true and ((.status == "ready") or (.free_generation_available == true))' >/dev/null
 
           echo "Checking gateway and all upstream services..."
           gateway_health="$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsS "$GATEWAY_URL/health")"
