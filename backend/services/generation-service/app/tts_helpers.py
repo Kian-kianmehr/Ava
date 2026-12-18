@@ -27,6 +27,25 @@ def _strip_for_gtts(text: str) -> str:
     return text
 
 
+def _strip_leading_id3(data: bytes) -> bytes:
+    if len(data) < 10 or data[:3] != b"ID3":
+        return data
+    size = ((data[6] & 0x7F) << 21) | ((data[7] & 0x7F) << 14) | ((data[8] & 0x7F) << 7) | (data[9] & 0x7F)
+    end = 10 + size + (10 if data[5] & 0x10 else 0)
+    if end <= 0 or end >= len(data):
+        return data
+    return data[end:]
+
+
+def _join_mp3(parts: list[bytes]) -> bytes:
+    if not parts:
+        return b""
+    merged = parts[0]
+    for part in parts[1:]:
+        merged += _strip_leading_id3(part)
+    return merged
+
+
 async def _gtts_bytes(chunk: str) -> bytes:
     from gtts import gTTS
 
@@ -66,7 +85,7 @@ async def _gtts_bytes(chunk: str) -> bytes:
                 _t.sleep(0.4)
         if cur:
             parts.append(_one(" ".join(cur)))
-        return b"".join(parts)
+        return _join_mp3(parts)
 
     data = await asyncio.to_thread(_sync)
     if not data or len(data) < 128:

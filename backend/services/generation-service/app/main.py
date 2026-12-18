@@ -67,7 +67,7 @@ DB = os.getenv("GENERATION_DB_PATH", "/tmp/ava-jobs.sqlite3")
 SECRET = os.getenv("JWT_SECRET", "")
 AUDIO_DIR = Path(os.getenv("AUDIO_STORAGE_DIR", "/tmp/ava-audio"))
 AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-VERSION = "1.9.11"
+VERSION = "1.9.12"
 MIN_DIACRITIC_COVERAGE = float(os.getenv("MIN_DIACRITIC_COVERAGE", "0.55"))
 JOB_TTL_SECONDS = int(os.getenv("JOB_TTL_SECONDS", str(4 * 3600)))
 JOB_STORE_URL = os.getenv("AVA_JOB_STORE_URL", "").rstrip("/")
@@ -315,7 +315,7 @@ def cleanup_expired_jobs() -> int:
 
 
 class JobRequest(BaseModel):
-    topic: str = Field(min_length=2, max_length=1000)
+    topic: str = Field(min_length=2, max_length=4000)
     duration_minutes: int = Field(ge=20, le=60)
     format: str = "مستند"
     tone: str = "هوشمند و خودمانی"
@@ -371,6 +371,187 @@ def validate_generated_script(script: str, duration_minutes: int) -> list[str]:
     if len(normalized) != len(set(normalized)):
         problems.append("duplicate paragraphs detected")
     return problems
+
+
+
+def _strip_model_fences(text: str) -> str:
+    cleaned = (text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return cleaned.strip()
+
+
+def collapse_repetition(script: str) -> str:
+    """Drop exact duplicate paragraphs and sentences without inventing filler."""
+    paragraphs = re.split(r"\n\s*\n", (script or "").strip())
+    seen_paragraphs: set[str] = set()
+    kept: list[str] = []
+    seen_sentences: set[str] = set()
+    for paragraph in paragraphs:
+        body = paragraph.strip()
+        if not body:
+            continue
+        paragraph_key = re.sub(r"\s+", " ", body).strip().lower()
+        if len(paragraph_key) > 80 and paragraph_key in seen_paragraphs:
+            continue
+        sentences = re.split(r"(?<=[.!?؟])\s+|\n+", body)
+        clean: list[str] = []
+        for sentence in sentences:
+            piece = sentence.strip()
+            if not piece:
+                continue
+            key = re.sub(r"\s+", " ", piece).strip().lower()
+            if len(key) > 40 and key in seen_sentences:
+                continue
+            if len(key) > 40:
+                seen_sentences.add(key)
+            clean.append(piece)
+        if not clean:
+            continue
+        rebuilt = "\n".join(clean) if "\n" in body and not body.startswith("مجری") else " ".join(clean)
+        if "\n" in body and any(line.strip().startswith(("مجری", "گوینده")) for line in body.splitlines()):
+            rebuilt = "\n".join(clean)
+        if len(paragraph_key) > 80:
+            seen_paragraphs.add(re.sub(r"\s+", " ", rebuilt).strip().lower())
+        kept.append(rebuilt)
+    return "\n\n".join(kept)
+
+
+def _chat_endpoints() -> list[dict]:
+    endpoints: list[dict] = []
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if openai_key:
+        endpoints.append({
+            "name": "openai",
+            "url": "https://api.openai.com/v1/chat/completions",
+            "key": openai_key,
+            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        })
+    xai_key = os.getenv("XAI_API_KEY", "").strip()
+    if xai_key:
+        base = os.getenv("XAI_BASE_URL", "https://api.x.ai/v1").rstrip("/")
+        endpoints.append({
+            "name": "xai",
+            "url": base + "/chat/completions",
+            "key": xai_key,
+            "model": os.getenv("XAI_MODEL", "grok-4.20-0309-non-reasoning"),
+        })
+    return endpoints
+
+
+async def _chat_complete(client: httpx.AsyncClient, endpoint: dict, prompt: str) -> str:
+    response = await client.post(
+        endpoint["url"],
+        headers={"Authorization": "Bearer " + endpoint["key"]},
+        json={
+            "model": endpoint["model"],
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You write spoken Persian podcast scripts. "
+                        "Return only the Persian script. No markdown, no outline, no English commentary."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.55,
+            "max_tokens": 3200,
+        },
+    )
+    response.raise_for_status()
+    section = response.json()["choices"][0]["message"]["content"]
+    if not isinstance(section, str):
+        raise RuntimeError(endpoint["name"] + " returned a non-text script")
+    section = _strip_model_fences(section)
+    if len(section.strip()) < 180:
+        raise RuntimeError(endpoint["name"] + " returned an empty or too-short script section")
+    return section.strip()
+
+
+def _section_prompt(req: dict, dialogue: bool, format_label: str, index: int, total: int, prior_context: str, research_note: str) -> str:
+    style = format_style_instruction(format_label)
+    prompt = (
+        f"You are writing section {index + 1} of {total} of a Persian podcast.\n"
+        f"Topic the listener asked about: {req['topic']}\n"
+        f"Format: {format_label}\n"
+        f"Tone: {req['tone']}\n"
+        f"Audience: {req['audience']}\n"
+        f"Speakers: {'two hosts with distinct roles' if dialogue else 'one narrator'}\n"
+        f"Target episode length: {req['duration_minutes']} minutes of spoken audio.\n"
+        f"Already covered — do not repeat these facts, examples, metaphors, or conclusions:\n{prior_context}\n"
+        f"{style}\n\n"
+        "STRICT RULES:\n"
+        "- Write ONLY this section in natural spoken Persian, with Persian punctuation and نیم‌فاصله (می‌رود، نمی‌شود).\n"
+        "- Answer the listener's exact topic. The first section must give the direct answer in the first two or three sentences.\n"
+        "- Explain mechanisms, concrete examples, limits, and uncertainty. Do not talk about how you are writing the script.\n"
+        "- Never invent studies, statistics, quotations, dates, or named sources. If something is uncertain, say so plainly.\n"
+        "- Do not pad, do not restate the same paragraph, and do not use filler such as «در این بخش می‌خواهیم».\n"
+        "- Add a NEW angle that was not in the previous sections. Prefer a shorter true section over repetition.\n"
+        "- Aim for roughly 420 to 560 spoken words.\n"
+        "- Keep technical English terms only when needed, then gloss them in Persian the first time.\n"
+    )
+    if index == 0:
+        prompt += "- Open with a short hook, then the direct answer. One greeting only.\n"
+    elif index == total - 1:
+        prompt += "- Close the episode: restate the answer in one or two fresh sentences and stop. No new unrelated topic.\n"
+    else:
+        prompt += "- Continue the episode. Do not greet again and do not restart the introduction.\n"
+    if dialogue:
+        prompt += (
+            "- Natural conversation. Label every turn exactly as «مجری اول:» or «مجری دوم:».\n"
+            "- مجری اول explains and gives the answer. مجری دوم asks precise questions, challenges weak claims, and summarizes.\n"
+            "- Turns must react to each other. Do not write two monologues.\n"
+        )
+    else:
+        prompt += "- Single narrator. No speaker labels.\n"
+    if research_note:
+        prompt += "\nResearch agent unavailable; do not invent citations.\n"
+    prompt += "Return only the Persian text of this section."
+    return prompt
+
+
+async def _llm_podcast_script(req: dict, jid: str | None, authorization: str, endpoint: dict, research_note: str) -> dict:
+    dialogue = wants_dialogue(req)
+    format_label = normalize_format(req.get("format", "مستند"))
+    minutes = int(req["duration_minutes"])
+    target_words = minutes * 115
+    section_count = max(5, min(12, round(target_words / 520)))
+    sections: list[str] = []
+    async with httpx.AsyncClient(timeout=240) as client:
+        async def write_section(index: int, total: int) -> str:
+            prior_context = "\n\n".join(
+                f"بخش قبلی {i + 1}: {section[-900:]}"
+                for i, section in enumerate(sections[-4:])
+            ) or "هنوز بخشی تولید نشده است."
+            prompt = _section_prompt(req, dialogue, format_label, index, total, prior_context, research_note)
+            return await _chat_complete(client, endpoint, prompt)
+
+        for index in range(section_count):
+            sections.append(await write_section(index, section_count))
+            if jid:
+                progress = 5 + int(35 * (index + 1) / section_count)
+                message = f"در حال نوشتن بخش {index + 1} از {section_count}"
+                with db() as conn:
+                    conn.execute(
+                        "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
+                        (progress, message, int(time.time()), jid),
+                    )
+                await remote_update_job(jid, authorization, {"progress": progress, "message": message})
+
+        raw = collapse_repetition("\n\n".join(sections))
+        issues = validate_generated_script(raw, minutes)
+        extras = 0
+        while issues and any(issue.startswith("script too short") for issue in issues) and extras < 3:
+            sections.append(await write_section(section_count + extras, section_count + 3))
+            extras += 1
+            raw = collapse_repetition("\n\n".join(sections))
+            issues = validate_generated_script(raw, minutes)
+        if issues:
+            raise RuntimeError(endpoint["name"] + " script failed quality checks: " + "; ".join(issues))
+    display_script, tts_script = _build_free_paired(raw)
+    return {"display_script": display_script, "tts_script": tts_script, "source": endpoint["name"]}
 
 
 async def script_provider(req: dict, jid: str | None = None, authorization: str = "") -> dict:
@@ -446,98 +627,19 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
             else:
                 agent_error = message
 
-    key = os.getenv("OPENAI_API_KEY")
-    openai_error = None
-    if key:
-        target_words = req["duration_minutes"] * 100
-        section_count = max(6, min(12, round(target_words / 550)))
-        sections: list[str] = []
-        style = format_style_instruction(format_label)
+    chat_errors: list[str] = []
+    for endpoint in _chat_endpoints():
         try:
-            async with httpx.AsyncClient(timeout=240) as client:
-                for index in range(section_count):
-                    prior_context = "\n\n".join(
-                        f"بخش قبلی {i + 1}: {section[-1400:]}"
-                        for i, section in enumerate(sections[-6:])
-                    ) or "هنوز بخشی تولید نشده است."
-                    prompt = (
-                        f"You are writing a high-quality Persian podcast script.\n"
-                        f"Section {index + 1} of {section_count}.\n"
-                        f"Topic: {req['topic']}\n"
-                        f"Format: {format_label}\n"
-                        f"Tone: {req['tone']}\n"
-                        f"Audience: {req['audience']}\n"
-                        f"Speakers: {'two hosts' if dialogue else 'one host'}\n"
-                        f"Target episode length: {req['duration_minutes']} minutes.\n"
-                        f"Previously covered — do not repeat these facts, examples, explanations, or conclusions:\n{prior_context}\n"
-                        f"Answer-first requirement: state the direct answer to the user's topic in the opening, not a discussion about how to answer it.\n"
-                        f"{style}\n\n"
-                        f"STRICT RULES:\n"
-                        f"- Write ONLY this section in natural spoken Persian.\n"
-                        f"- Every paragraph must deliver topic-specific information, not meta-commentary about the question or writing process.\n"
-                        f"- Explain concrete mechanisms, evidence, examples, counterexamples, and uncertainty where relevant.\n"
-                        f"- Never invent studies, statistics, quotations, or sources. Qualify uncertain claims.\n"
-                        f"- The opening section must answer the exact question within its first 2-3 sentences.\n"
-                        f"- Do NOT repeat previous ideas or pad with filler.\n"
-                        f"- Each section must add a NEW angle or example.\n"
-                        f"- Aim for roughly 450-650 spoken words.\n"
-                        f"- Prefer a shorter genuine section over repetition.\n"
-                        f"- Never reopen with a greeting after the first section, and never restate the same conclusion.\n"
-                    )
-                    if index == 0:
-                        prompt += "- Open with a strong hook and introduce the topic.\n"
-                    else:
-                        prompt += "- Continue naturally; do not restart the intro.\n"
-                    if dialogue:
-                        prompt += (
-                            "- Natural two-host conversation.\n"
-                            "- Label turns with «مجری اول:» and «مجری دوم:».\n"
-                            "- Both hosts contribute and react; no mechanical alternation.\n"
-                        )
-                    else:
-                        prompt += "- Single-host narration only. No speaker labels.\n"
-                    prompt += "Return only the Persian text of this section."
-                    if agent_error:
-                        prompt += "\nResearch agent unavailable; do not invent citations."
-                    response = await client.post(
-                        "https://api.openai.com/v1/chat/completions",
-                        headers={"Authorization": "Bearer " + key},
-                        json={
-                            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                            "messages": [{"role": "user", "content": prompt}],
-                            "temperature": 0.7,
-                            "max_tokens": 3200,
-                        },
-                    )
-                    response.raise_for_status()
-                    section = response.json()["choices"][0]["message"]["content"]
-                    if not isinstance(section, str) or len(section.strip()) < 200:
-                        raise RuntimeError("AI provider returned an empty or too-short script section")
-                    sections.append(section.strip())
-                    if jid:
-                        with db() as conn:
-                            conn.execute(
-                                "UPDATE jobs SET progress=?,message=?,updated_at=? WHERE id=?",
-                                (5 + int(35 * (index + 1) / section_count), f"در حال نوشتن بخش {index + 1} از {section_count}", int(time.time()), jid),
-                            )
-                        await remote_update_job(jid, authorization, {
-                            "progress": 5 + int(35 * (index + 1) / section_count),
-                            "message": f"در حال نوشتن بخش {index + 1} از {section_count}",
-                        })
-            raw = "\n\n".join(sections)
-            issues = validate_generated_script(raw, int(req["duration_minutes"]))
-            if issues:
-                raise RuntimeError("OpenAI script failed quality checks: " + "; ".join(issues))
-            d, t = _build_free_paired(raw)
-            return {"display_script": d, "tts_script": t, "source": "openai"}
+            return await _llm_podcast_script(req, jid, authorization, endpoint, agent_error or "")
         except Exception as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
+            name = str(endpoint.get("name") or "llm").upper()
             if status in (401, 403):
-                openai_error = f"OPENAI_AUTH_FAILED HTTP {status}"
+                chat_errors.append(f"{name}_AUTH_FAILED HTTP {status}")
             elif status:
-                openai_error = f"OPENAI_HTTP_{status}: {exc}"[:400]
+                chat_errors.append(f"{name}_HTTP_{status}: {exc}"[:400])
             else:
-                openai_error = f"OPENAI_ERROR: {type(exc).__name__}: {exc}"[:400]
+                chat_errors.append(f"{name}_ERROR: {type(exc).__name__}: {exc}"[:400])
             if jid:
                 with db() as conn:
                     conn.execute(
@@ -551,7 +653,7 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
 
     # Default FALSE: do not silently ship meta-template content when quality providers fail.
     # Local fallback is opt-in and still passes the same duration/content validation.
-    provider_bits = [bit for bit in (f"Agent: {agent_error}" if agent_error else "", openai_error or "") if bit]
+    provider_bits = [bit for bit in ([f"Agent: {agent_error}"] if agent_error else []) + chat_errors if bit]
     provider_detail = (" " + " | ".join(provider_bits)) if provider_bits else ""
     allow_fallback = fallback_enabled()
     if not allow_fallback:
@@ -812,14 +914,24 @@ async def _startup() -> None:
 def _provider_status() -> dict:
     agent_configured = bool(os.getenv("AVA_AGENT_URL") and os.getenv("AVA_AGENT_SERVICE_KEY"))
     openai_configured = bool(os.getenv("OPENAI_API_KEY"))
+    xai_configured = bool(os.getenv("XAI_API_KEY"))
     elevenlabs_configured = bool(os.getenv("ELEVENLABS_API_KEY") and os.getenv("ELEVENLABS_VOICE_ID"))
+    if agent_configured:
+        script_provider = "ava-agent"
+    elif openai_configured:
+        script_provider = "openai"
+    elif xai_configured:
+        script_provider = "xai"
+    else:
+        script_provider = "local_template"
     return {
         "agent_configured": agent_configured,
         "openai_configured": openai_configured,
+        "xai_configured": xai_configured,
         "elevenlabs_configured": elevenlabs_configured,
-        "script_provider": "ava-agent" if agent_configured else "openai" if openai_configured else "local_template",
+        "script_provider": script_provider,
         "audio_provider": "elevenlabs" if elevenlabs_configured else "edge_tts",
-        "mode": "full_ai" if (agent_configured or openai_configured) else "free_fallback",
+        "mode": "full_ai" if (agent_configured or openai_configured or xai_configured) else "free_fallback",
     }
 
 
@@ -849,6 +961,8 @@ def readiness():
         missing.append("AVA_AGENT_URL / AVA_AGENT_SERVICE_KEY")
     if not providers["openai_configured"]:
         missing.append("OPENAI_API_KEY")
+    if not providers.get("xai_configured"):
+        missing.append("XAI_API_KEY")
     if not providers["elevenlabs_configured"]:
         missing.append("ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID (Edge TTS fallback is used)")
     return {

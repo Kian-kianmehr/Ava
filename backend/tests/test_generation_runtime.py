@@ -81,7 +81,7 @@ def test_health_does_not_claim_template_fallback(monkeypatch):
     monkeypatch.delenv("AVA_ALLOW_TEMPLATE_FALLBACK", raising=False)
     client = TestClient(generation.app)
     body = client.get("/health").json()
-    assert body["version"] == "1.9.11"
+    assert body["version"] == "1.9.12"
     assert body["free_generation_available"] is False
     assert body["template_fallback_enabled"] is False
 
@@ -90,6 +90,7 @@ def test_agent_auth_failure_is_visible_when_openai_is_absent(monkeypatch):
     monkeypatch.setenv("AVA_AGENT_URL", "https://agent.test")
     monkeypatch.setenv("AVA_AGENT_SERVICE_KEY", "secret")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
     monkeypatch.setenv("AVA_ALLOW_TEMPLATE_FALLBACK", "false")
 
     class FakeResponse:
