@@ -169,22 +169,33 @@ def auth_service_user_id(auth: str) -> str:
     if not auth.startswith("Bearer "):
         raise HTTPException(401, "توکن ورود ارسال نشده است")
     auth_url = os.getenv("AUTH_SERVICE_URL", "https://ava-auth-service-4vux.onrender.com").rstrip("/")
+    # Render's hostport references may be supplied without a URL scheme.
+    # urllib requires an explicit scheme; the gateway applies the same normalization.
+    if "://" not in auth_url:
+        auth_url = "http://" + auth_url
     request = urllib.request.Request(
         auth_url + "/me",
         headers={"Authorization": auth, "Accept": "application/json"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            result = json.loads(response.read().decode("utf-8"))
-        if not isinstance(result, dict) or not result.get("id"):
-            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
-        return str(result["id"])
-    except urllib.error.HTTPError as error:
-        if error.code in (401, 403):
-            raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
-        raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
+    # A cold-started Render auth service can briefly refuse internal requests.
+    # Retry only transient failures; invalid/expired tokens must fail immediately.
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            if not isinstance(result, dict) or not result.get("id"):
+                raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+            return str(result["id"])
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403):
+                raise HTTPException(401, "توکن نامعتبر یا منقضی شده است")
+            if error.code not in (408, 425, 429, 500, 502, 503, 504) or attempt == 3:
+                raise HTTPException(503, "سرویس احراز هویت موقتاً در دسترس نیست")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            if attempt == 3:
+                raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
+        time.sleep(0.35 * (2 ** attempt))
+    raise HTTPException(503, "ارتباط با سرویس احراز هویت برقرار نشد")
 
 
 def db():
@@ -217,8 +228,7 @@ async def job_store_request(
     job_id: str | None = None,
 ):
     """Call the authenticated Supabase Edge Function used as durable job/audio storage."""
-    if not JOB_STORE_URL:
-        return None
+    if not JOB_STORE_URL:        return None
     headers = {"Authorization": authorization, "Accept": "application/json"}
     timeout = 120 if audio is not None else 20
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -439,7 +449,6 @@ def _chat_endpoints() -> list[dict]:
         })
     return endpoints
 
-
 async def _chat_complete(client: httpx.AsyncClient, endpoint: dict, prompt: str) -> str:
     response = await client.post(
         endpoint["url"],
@@ -657,8 +666,7 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
     provider_detail = (" " + " | ".join(provider_bits)) if provider_bits else ""
     allow_fallback = fallback_enabled()
     if not allow_fallback:
-        raise RuntimeError(
-            "تولید متن باکیفیت در دسترس نیست؛ از تولید متن قالبی جلوگیری شد."
+        raise RuntimeError(            "تولید متن باکیفیت در دسترس نیست؛ از تولید متن قالبی جلوگیری شد."
             + provider_detail
         )
     if jid:
@@ -877,8 +885,7 @@ async def process_job(jid: str, authorization: str = "") -> None:
                 "status": "failed", "progress": 0, "message": "تولید پادکست ناموفق بود",
                 "error": str(exc)[:800],
             })
-        except Exception as persist_error:
-            print(f"AVA durable failure-state write failed for {jid}: {str(persist_error)[:160]}")
+        except Exception as persist_error:            print(f"AVA durable failure-state write failed for {jid}: {str(persist_error)[:160]}")
     finally:
         if heartbeat:
             heartbeat.cancel()
@@ -1097,8 +1104,7 @@ async def get_audio(
             if download == "1":
                 signed_params["download"] = "1"
             signed = await job_store_request("GET", authorization, params=signed_params)
-            signed_url = signed.get("signed_url") if isinstance(signed, dict) else None
-            if signed_url and meta == "1":
+            signed_url = signed.get("signed_url") if isinstance(signed, dict) else None            if signed_url and meta == "1":
                 # Direct URL for <audio src>. Media elements are not subject to XHR CORS.
                 return {
                     "signed_url": signed_url,
