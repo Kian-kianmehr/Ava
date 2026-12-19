@@ -1104,7 +1104,8 @@ async def get_audio(
             if download == "1":
                 signed_params["download"] = "1"
             signed = await job_store_request("GET", authorization, params=signed_params)
-            signed_url = signed.get("signed_url") if isinstance(signed, dict) else None            if signed_url and meta == "1":
+            signed_url = signed.get("signed_url") if isinstance(signed, dict) else None
+            if signed_url and meta == "1":
                 # Direct URL for <audio src>. Media elements are not subject to XHR CORS.
                 return {
                     "signed_url": signed_url,
