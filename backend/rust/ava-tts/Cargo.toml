@@ -1,0 +1,12 @@
+[package]
+name = "ava-tts"
+version.workspace = true
+edition.workspace = true
+publish = false
+[dependencies]
+ava-common = { path = "../ava-common" }
+bytes = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

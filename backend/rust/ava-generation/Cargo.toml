@@ -1,0 +1,17 @@
+[package]
+name = "ava-generation"
+version.workspace = true
+edition.workspace = true
+publish = false
+[dependencies]
+ava-ai = { path = "../ava-ai" }
+ava-common = { path = "../ava-common" }
+ava-config = { path = "../ava-config" }
+ava-core = { path = "../ava-core" }
+ava-storage = { path = "../ava-storage" }
+ava-tts = { path = "../ava-tts" }
+bytes = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
