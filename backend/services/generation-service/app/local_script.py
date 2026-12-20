@@ -228,7 +228,12 @@ def local_persian_script(req: dict[str, Any]) -> str:
     target_words = max(400, int(duration * 100))
     soft_cap = int(duration * 145)
     seed = _match_seed(topic)
-    sections = seed if seed else _generic_sections(topic)
+    if seed is None:
+        raise RuntimeError(
+            "محتوای محلی معتبر برای این موضوع در دسترس نیست؛ برای جلوگیری از متن قالبی، "
+            "تولید محلی متوقف شد و باید از سرویس پژوهش و تولید هوشمند استفاده شود."
+        )
+    sections = seed
     if duration <= 20:
         max_sections, max_paras = min(8, len(sections)), 3
     elif duration <= 30:
