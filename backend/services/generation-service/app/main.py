@@ -1,18 +1,22 @@
-"""AVA Generation Service boot — expands embedded production main (v1.9.12 MVP)."""
+"""AVA Generation Service — expands sibling main.z64 at import (v1.9.12 MVP)."""
 from __future__ import annotations
 import base64, pathlib, sys, zlib, runpy
 
-_EMBED = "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"
+_HERE = pathlib.Path(__file__).resolve().parent
+_Z64 = _HERE / "main.z64"
+_EXPANDED = _HERE / "_main_expanded.py"
 
-def _expand() -> pathlib.Path:
-    target = pathlib.Path(__file__).with_name("_main_expanded.py")
-    if not target.exists() or target.stat().st_size < 10000:
-        data = zlib.decompress(base64.b64decode(_EMBED))
-        target.write_bytes(data)
-    return target
+def _ensure():
+    if _EXPANDED.exists() and _EXPANDED.stat().st_size > 10000:
+        return _EXPANDED
+    if not _Z64.exists():
+        raise RuntimeError("main.z64 missing — production payload not packaged")
+    data = zlib.decompress(base64.b64decode(_Z64.read_bytes()))
+    _EXPANDED.write_bytes(data)
+    return _EXPANDED
 
-_path = _expand()
+_path = _ensure()
 sys.modules.pop("app.main", None)
-_globals = runpy.run_path(str(_path), run_name="app.main")
-globals().update(_globals)
-app = _globals["app"]
+_g = runpy.run_path(str(_path), run_name="app.main")
+globals().update(_g)
+app = _g["app"]
