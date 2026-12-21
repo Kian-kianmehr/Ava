@@ -6,6 +6,25 @@ import {
 } from "lucide-react";
 
 const examples = ["چرا خواب می‌بینیم؟", "داستان پیدایش هوش مصنوعی", "رازهای اعماق اقیانوس"];
+const JOB_STORAGE_KEY = "ava_active_job_v1";
+function loadStoredJob(): { id: string; topic: string; duration: number; format: string; speakers: number; voice: string; tone: string } | null {
+  try {
+    const raw = localStorage.getItem(JOB_STORAGE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data?.id || !data.savedAt || Date.now() - data.savedAt > 21600000) {
+      localStorage.removeItem(JOB_STORAGE_KEY);
+      return null;
+    }
+    return data;
+  } catch { return null; }
+}
+function saveStoredJob(data: object) {
+  try { localStorage.setItem(JOB_STORAGE_KEY, JSON.stringify({ ...data, savedAt: Date.now() })); } catch {}
+}
+function clearStoredJob() {
+  try { localStorage.removeItem(JOB_STORAGE_KEY); } catch {}
+}
 
 function isMeaningfulTopic(value: string) {
   const text = value.trim();
@@ -96,6 +115,30 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    if (!sessionReady || job) return;
+    const stored = loadStoredJob();
+    if (!stored) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const latest = await api.job(stored.id);
+        if (cancelled) return;
+        setTopic(stored.topic || "");
+        setDuration(stored.duration || 20);
+        setFormat(stored.format || "مستند");
+        setSpeakers(stored.speakers || 1);
+        setVoice(stored.voice || "fa-default");
+        setTone(stored.tone || "هوشمند، روان، جذاب و خودمانی");
+        setJob(latest);
+        if (latest.status === "failed" || latest.status === "cancelled") clearStoredJob();
+      } catch {
+        if (!cancelled) clearStoredJob();
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [sessionReady]);
+
   const onFormatChange = (value: string) => {
     setFormat(value);
     if (value === "گفتگو") {
@@ -134,16 +177,14 @@ export default function App() {
         if (active) {
           setJob(latest);
           setError("");
+          if (latest.status === "failed" || latest.status === "cancelled") clearStoredJob();
         }
       } catch (e) {
-        // A temporary status-request failure must not look like a failed podcast.
-        // Keep the current job on screen and retry after this request settles.
         if (active) {
           console.warn("[AVA_JOB_POLL_RETRY]", e);
           setError("");
         }
       } finally {
-        // Schedule only after the previous request settles; never overlap polls.
         if (active) timer = window.setTimeout(poll, 5000);
       }
     };
@@ -216,7 +257,9 @@ export default function App() {
         voice_id: voice,
         sources: [] as string[]
       };
-      setJob(await api.createJob(input));
+      const created = await api.createJob(input);
+      setJob(created);
+      saveStoredJob({ id: created.id, topic: cleanTopic, duration, format, speakers: effectiveSpeakers, voice, tone });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "در شروع تولید پادکست خطایی رخ داد.");
     } finally {
@@ -276,6 +319,7 @@ export default function App() {
     setJob(null);
     setAudioUrl("");
     setError("");
+    clearStoredJob();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -448,66 +492,52 @@ export default function App() {
                       </p>
                     </div>
                   </div>
-
-                  {audioUrl ? (
-                    <>
-                      <audio
-                        ref={audioRef}
-                        src={audioUrl}
-                        preload="metadata"
-                        onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)}
-                        onLoadedMetadata={e => setAudioDuration(e.currentTarget.duration || 0)}
-                        onEnded={() => setPlaying(false)}
-                        onPlay={() => setPlaying(true)}
-                        onPause={() => setPlaying(false)}
+                  <div className="podcast-player-controls">
+                    <button type="button" className="podcast-play" onClick={togglePlay} aria-label={playing ? "توقف" : "پخش"}>
+                      {playing ? <Pause size={22} /> : <Play size={22} />}
+                    </button>
+                    <div className="podcast-seek">
+                      <input
+                        type="range"
+                        min={0}
+                        max={audioDuration || 0}
+                        step={0.1}
+                        value={currentTime}
+                        onChange={e => onSeek(Number(e.target.value))}
+                        aria-label="موقعیت پخش"
                       />
-                      <div className="podcast-player-controls">
-                        <button type="button" className="player-main-btn" onClick={togglePlay} aria-label={playing ? "توقف" : "پخش"}>
-                          {playing ? <Pause size={22} /> : <Play size={22} />}
-                        </button>
-                        <div className="player-timeline">
-                          <input
-                            type="range"
-                            min={0}
-                            max={audioDuration || 0}
-                            step={0.1}
-                            value={currentTime}
-                            onChange={e => onSeek(Number(e.target.value))}
-                          />
-                          <div className="player-time">
-                            <span>{formatTime(currentTime)}</span>
-                            <span>{formatTime(audioDuration)}</span>
-                          </div>
-                        </div>
-                        <select className="player-speed" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
-                          {[0.75, 1, 1.25, 1.5, 1.75, 2].map(s => (
-                            <option key={s} value={s}>{s}x</option>
-                          ))}
-                        </select>
-                        <button type="button" className="player-icon-btn" onClick={resetPlayer} aria-label="از اول">
-                          <RotateCcw size={18} />
-                        </button>
-                        <button type="button" className="player-icon-btn" onClick={downloadAudio} aria-label="دانلود">
-                          <Download size={18} />
-                        </button>
+                      <div className="podcast-time">
+                        <span>{formatTime(currentTime)}</span>
+                        <span>{formatTime(audioDuration)}</span>
                       </div>
-                    </>
-                  ) : (
-                    <p className="studio-secure-note">
-                      {error ? "دریافت صوت ناموفق بود — دوباره «ساخت پادکست» را بزن یا چند لحظه صبر کن." : "در حال دریافت فایل صوتی برای پخش..."}
-                    </p>
+                    </div>
+                    <select className="podcast-speed" value={speed} onChange={e => setSpeed(Number(e.target.value))} aria-label="سرعت پخش">
+                      {[0.75, 1, 1.25, 1.5, 1.75, 2].map(s => (
+                        <option key={s} value={s}>{s}×</option>
+                      ))}
+                    </select>
+                    <button type="button" className="podcast-icon-btn" onClick={resetPlayer} aria-label="از ابتدا">
+                      <RotateCcw size={18} />
+                    </button>
+                    <button type="button" className="podcast-icon-btn" onClick={downloadAudio} aria-label="دانلود">
+                      <Download size={18} />
+                    </button>
+                  </div>
+                  {audioUrl && (
+                    <audio
+                      ref={audioRef}
+                      src={audioUrl}
+                      preload="metadata"
+                      onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)}
+                      onLoadedMetadata={e => setAudioDuration(e.currentTarget.duration || 0)}
+                      onEnded={() => setPlaying(false)}
+                      onPlay={() => setPlaying(true)}
+                      onPause={() => setPlaying(false)}
+                    />
                   )}
-
-                  {(job as any).script && (
-                    <details className="studio-script podcast-script" open>
-                      <summary>متن پادکست</summary>
-                      <article>{(job as any).script}</article>
-                    </details>
-                  )}
-
-                  <div className="podcast-player-actions">
-                    <button type="button" className="studio-submit secondary" onClick={createAnother}>
-                      <WandSparkles size={18} /> ساخت پادکست جدید
+                  <div className="podcast-actions">
+                    <button type="button" className="studio-secondary" onClick={createAnother}>
+                      ساخت پادکست جدید
                     </button>
                   </div>
                 </div>
@@ -515,39 +545,10 @@ export default function App() {
             </section>
           )}
         </section>
-
-        <aside className="studio-side">
-          <div className="studio-orb">
-            <div className="studio-orb-ring ring-one" />
-            <div className="studio-orb-ring ring-two" />
-            <div className="studio-orb-core">
-              <AudioLines size={46} />
-              <div className="studio-wave">
-                {Array.from({ length: 25 }, (_, i) => (
-                  <i key={i} style={{ height: (10 + Math.abs(Math.sin(i * 0.65) * Math.cos(i * 0.2)) * 35) + "px" }} />
-                ))}
-              </div>
-              <b>ava<span>.</span></b>
-            </div>
-          </div>
-          <div className="studio-side-card">
-            <Sparkles size={18} />
-            <div>
-              <b>یک پرامپت، یک پادکست</b>
-              <p>آوا موضوع را می‌فهمد، روایت می‌سازد و برای تولید متن و صوت به Agent متصل می‌شود.</p>
-            </div>
-          </div>
-          <div className="studio-side-stats">
-            <span><i /> فارسی‌محور</span>
-            <span><Headphones size={14} /> متن + صوت</span>
-            <span><Sparkles size={14} /> AI Agent</span>
-          </div>
-          <div className="studio-side-foot">YOUR IDEAS. YOUR STORIES. YOUR AVA.</div>
-        </aside>
       </main>
 
       <footer className="studio-footer">
-        <span>AVA · AI Podcast Studio</span>
+        <span>AVA · Persian AI Podcast Maker</span>
         <span>یک پرامپت؛ یک روایت</span>
       </footer>
     </div>
