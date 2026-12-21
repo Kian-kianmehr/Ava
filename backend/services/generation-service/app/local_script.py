@@ -228,12 +228,7 @@ def local_persian_script(req: dict[str, Any]) -> str:
     target_words = max(400, int(duration * 100))
     soft_cap = int(duration * 145)
     seed = _match_seed(topic)
-    if seed is None:
-        raise RuntimeError(
-            "محتوای محلی معتبر برای این موضوع در دسترس نیست؛ برای جلوگیری از متن قالبی، "
-            "تولید محلی متوقف شد و باید از سرویس پژوهش و تولید هوشمند استفاده شود."
-        )
-    sections = seed
+    sections = seed if seed is not None else _generic_sections(topic)
     if duration <= 20:
         max_sections, max_paras = min(8, len(sections)), 3
     elif duration <= 30:
@@ -243,47 +238,33 @@ def local_persian_script(req: dict[str, Any]) -> str:
     chosen = sections[:max_sections]
     if dialogue:
         blocks = [
-            f"مجری اول: سلام. امروز سراغ «{topic}» می‌رویم و مستقیم به اصل مطلب می‌رسیم.",
-            "مجری دوم: خوب است اول پاسخ پایه را بگوییم، بعد جزئیات.",
+            f"مجری اول: سلام. امروز سراغ «{topic}» می‌رویم و مستقیم به اصل مطلب می‌پردازیم.",
+            f"مجری دوم: بله، با لحن {tone} و بدون حاشیه.",
         ]
-        for i, (title, paras) in enumerate(chosen):
-            body = " ".join(paras[:max_paras])
-            if i % 2 == 0:
-                blocks.append(f"مجری اول: {title}. {body}")
-            else:
-                blocks.append(f"مجری دوم: {title}. {body}")
-        blocks.append("مجری اول: اگر یک چیز بماند، همان پاسخ مستقیم و سازوکار پشت آن است.")
-        blocks.append("مجری دوم: ممنون که همراه این گفت‌وگو بودید.")
-    else:
-        blocks = [f"سلام. امروز درباره «{topic}» حرف می‌زنیم. لحن این قسمت {tone} است و روی توضیح واقعی متمرکز می‌مانیم."]
         for title, paras in chosen:
-            body = " ".join(paras[:max_paras])
-            blocks.append(f"{title}.\n{body}")
-        blocks.append(
-            f"جمع‌بندی. درباره «{topic}» کوشیدیم اول پاسخ بدهیم، بعد سازوکار و شواهد را باز کنیم و محدودیت‌ها را پنهان نکنیم."
-        )
-    blocks = _unique_blocks(blocks)
-    full = f"پادکست درباره {topic}\n\n" + "\n\n".join(blocks)
-    words = len(full.split())
-    if words > soft_cap:
-        parts, trimmed, w = full.split("\n\n"), [], 0
-        for p in parts:
-            pw = len(p.split())
-            if w + pw > soft_cap and trimmed:
-                break
-            trimmed.append(p)
-            w += pw
-        full = "\n\n".join(trimmed)
-    parts = _unique_blocks(full.split("\n\n"))
-    result = "\n\n".join(parts)
-    if detect_repetition(result):
-        seen, parts2 = set(), []
-        for p in parts:
-            k = _fp(p, 100)
-            if k in seen and len(k) > 50:
-                continue
-            if len(k) > 50:
-                seen.add(k)
-            parts2.append(p)
-        result = "\n\n".join(parts2)
+            blocks.append(f"مجری اول: بخش «{title}».")
+            for i, para in enumerate(paras[:max_paras]):
+                speaker = "مجری اول" if i % 2 == 0 else "مجری دوم"
+                blocks.append(f"{speaker}: {para}")
+        blocks.append("مجری دوم: جمع‌بندی کوتاه: اصل مطلب را گفتیم و محدودهٔ دانسته را مشخص کردیم.")
+        blocks.append("مجری اول: ممنون که همراه بودید.")
+        script = "\n\n".join(blocks)
+    else:
+        parts = [f"موضوع این قسمت: {topic}. لحن: {tone}. قالب: {fmt}."]
+        for title, paras in chosen:
+            parts.append(title)
+            parts.extend(paras[:max_paras])
+        parts.append("جمع‌بندی: پاسخ اصلی را گفتیم، سازوکار را روشن کردیم و محدودیت‌ها را پنهان نکردیم.")
+        script = "\n\n".join(parts)
+    # Light anti-repetition pass
+    parts2 = []
+    seen: set[str] = set()
+    for p in re.split(r"\n\n+", script):
+        k = _fp(p, 140)
+        if len(k) > 50 and k in seen:
+            continue
+        if len(k) > 50:
+            seen.add(k)
+        parts2.append(p)
+    result = "\n\n".join(parts2)
     return result
