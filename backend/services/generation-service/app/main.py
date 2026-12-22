@@ -77,7 +77,7 @@ RESTARTING_JOBS: set[str] = set()
 
 
 def fallback_enabled() -> bool:
-    """Local templates are opt-in. Default is off so failures stay honest."""
+    """Local template fallback is enabled by default and can be explicitly disabled."""
     return os.getenv("AVA_ALLOW_TEMPLATE_FALLBACK", "true").strip().lower() not in ("0", "false", "no", "")
 
 
@@ -660,8 +660,8 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
                     "message": "سرویس هوش مصنوعی موقتاً در دسترس نبود؛ بررسی مسیر جایگزین",
                 })
 
-    # Default FALSE: do not silently ship meta-template content when quality providers fail.
-    # Local fallback is opt-in and still passes the same duration/content validation.
+    # The fallback switch defaults to enabled, but all local output still passes
+    # the same duration and content-quality validation before it can be published.
     provider_bits = [bit for bit in ([f"Agent: {agent_error}"] if agent_error else []) + chat_errors if bit]
     provider_detail = (" " + " | ".join(provider_bits)) if provider_bits else ""
     allow_fallback = fallback_enabled()

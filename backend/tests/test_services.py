@@ -113,6 +113,7 @@ def test_registration_fails_closed_when_email_delivery_is_unavailable(monkeypatc
 def test_generation_readiness_truthfully_reports_demo_fallback(monkeypatch):
  for key in ('AVA_AGENT_URL','AVA_AGENT_SERVICE_KEY','OPENAI_API_KEY','XAI_API_KEY','TAVILY_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','ELEVENLABS_MALE_VOICE_ID'):
   monkeypatch.delenv(key,raising=False)
+ monkeypatch.setenv('AVA_ALLOW_TEMPLATE_FALLBACK','false')
  c=TestClient(generation.app)
  health=c.get('/health').json()
  ready=c.get('/readiness').json()
