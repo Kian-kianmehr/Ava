@@ -6,7 +6,7 @@ on:
     paths:
       - "backend/services/generation-service/app/**"
       - "backend/services/generation-service/Dockerfile"
-      - ".github/workflows/production-e2e.yml"
+      - "backend/services/generation-service/requirements.txt"
   workflow_dispatch:
 
 permissions:

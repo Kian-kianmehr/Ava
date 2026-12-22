@@ -13,7 +13,7 @@ AVA generates topic-based Persian podcasts: configure format, duration, and voic
 | Podcast | Library + social | Render service |
 | Voices / Sources | Catalog helpers | Render services |
 
-Generation pipeline: **Ava Agent → OpenAI → structured local Persian fallback**. Audio: **Edge TTS** (Persian neural) with optional ElevenLabs when configured.
+Generation pipeline: **Ava Agent / OpenAI → quality-checked Persian script → Edge TTS**. The local seeded fallback is intentionally short and topic-limited; it is not a substitute for a full 20–60 minute AI-generated episode.
 
 ## Core user flow
 
@@ -37,8 +37,8 @@ Set `VITE_API_BASE_URL` to the gateway (local or production).
 ## Important environment variables
 
 - `JWT_SECRET` — auth + ownership (required)  
-- `OPENAI_API_KEY` / `AVA_AGENT_*` — preferred script providers (optional)  
-- `AVA_ALLOW_TEMPLATE_FALLBACK` — default `false`. Set `true` only to allow the short seeded local script. Unknown topics still fail instead of filler.  
+- `OPENAI_API_KEY` / `AVA_AGENT_*` — required for full-length AI script generation; configure a non-empty key on both `ava-agent` and Generation, with active API quota.  
+- `AVA_ALLOW_TEMPLATE_FALLBACK` — default `true`; permits a limited seeded local attempt, but does not bypass minimum-length or quality checks. Unknown topics fail instead of receiving generic filler.  
 - `AUDIO_STORAGE_DIR` — local cache; durable audio is Supabase when `AVA_JOB_STORE_URL` is set  
 - `JOB_TTL_SECONDS` — default 14400 (4h cleanup)  
 - `CORS_ORIGINS` — frontend origins  
@@ -47,7 +47,7 @@ Gateway `GET /health` is liveness and always returns 200 when the process is up.
 
 Playback and download both use `GET /generation/jobs/{id}/audio` (add `download=1` to force attachment). The generation service fetches Storage itself and returns the MP3, so the browser is not redirected cross-origin. `?meta=1` still returns a signed URL for non-browser clients. Inline signed URLs require the updated `ava-job-store` function.
 
-Secrets must never be committed. Configure them in Render dashboard.
+Secrets must never be committed. Configure them in the Render dashboard. If Agent reports `LLM provider is not configured`, set `OPENAI_API_KEY` on `ava-agent`. If Generation reports HTTP 429, check the Generation key's rate limit, quota, and billing status. Edge TTS only synthesizes audio; it cannot replace a failed script provider.
 
 ## API (via gateway)
 

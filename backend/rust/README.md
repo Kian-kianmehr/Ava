@@ -1,16 +1,7 @@
-# AVA Rust Backend (v2 workspace)
+# AVA Rust workspace — scaffold only
 
-Rust job API + orchestration for generation.
+**There is no production Rust cutover.** The current repository contains Cargo workspace/crate manifests only; the crates do not yet contain migrated Rust source modules or runnable API/worker implementations.
 
-**Production generation on Render currently still runs the Python generation-service.**
-Edge TTS Persian neural has no production pure-Rust equivalent.
+Production Generation still runs the Python generation-service. Persian Edge TTS also remains behind the Python service boundary.
 
-## Status
-Landed on master for review and CI. Not the live Render generation runtime yet.
-
-## Build (Rust 1.85+)
-```bash
-cargo check --workspace
-cargo test -p ava-common -p ava-core
-cargo build --release -p ava-api -p ava-worker
-```
+Do not deploy this workspace as the production runtime or report the Rust migration as complete. A real migration requires implementing the crate sources, adding Rust CI (`cargo check` and tests), and validating the replacement against the existing API and audio contracts before any cutover.
