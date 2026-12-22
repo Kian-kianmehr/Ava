@@ -284,7 +284,7 @@ def local_persian_script(req: dict[str, Any]) -> str:
 
     # This is a compact emergency seed, never a duration-padding substitute
     # for researched generation. Keep its size independent of requested duration.
-    max_sections, max_paras = min(len(sections), 5), 4
+    max_sections, max_paras = min(len(sections), 4), 4
     chosen = sections[:max_sections]
 
     if dialogue:
