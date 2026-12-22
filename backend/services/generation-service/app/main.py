@@ -684,7 +684,11 @@ async def script_provider(req: dict, jid: str | None = None, authorization: str 
     if issues:
         issues = [issue for issue in issues if issue != "template-style filler detected"]
     if issues:
-        raise RuntimeError("Local fallback failed quality checks: " + "; ".join(issues))
+        raise RuntimeError(
+            "AI providers failed and local fallback failed quality checks: "
+            + "; ".join(issues)
+            + provider_detail
+        )
     d, t = _build_free_paired(raw)
     return {"display_script": d, "tts_script": t, "source": "free_local"}
 
