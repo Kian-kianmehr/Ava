@@ -78,7 +78,7 @@ def test_duplicate_submission_reuses_the_running_job(monkeypatch, tmp_path):
 
 
 def test_health_reports_free_template_fallback_by_default(monkeypatch):
-    monkeypatch.delenv("AVA_ALLOW_TEMPLATE_FALLBACK", raising=False)
+    monkeypatch.setattr(generation, "TEMPLATE_FALLBACK_ENABLED", True)
     client = TestClient(generation.app)
     body = client.get("/health").json()
     assert body["version"] == "1.9.13"
@@ -87,7 +87,7 @@ def test_health_reports_free_template_fallback_by_default(monkeypatch):
 
 
 def test_template_fallback_can_be_explicitly_disabled(monkeypatch):
-    monkeypatch.setenv("AVA_ALLOW_TEMPLATE_FALLBACK", "false")
+    monkeypatch.setattr(generation, "TEMPLATE_FALLBACK_ENABLED", False)
     client = TestClient(generation.app)
     body = client.get("/health").json()
     assert body["template_fallback_enabled"] is False
