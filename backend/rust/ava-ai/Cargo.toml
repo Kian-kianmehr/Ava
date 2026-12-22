@@ -1,0 +1,13 @@
+[package]
+name = "ava-ai"
+version.workspace = true
+edition.workspace = true
+publish = false
+[dependencies]
+ava-common = { path = "../ava-common" }
+ava-config = { path = "../ava-config" }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

@@ -1,0 +1,16 @@
+[package]
+name = "ava-worker"
+version.workspace = true
+edition.workspace = true
+publish = false
+[[bin]]
+name = "ava-worker"
+path = "src/main.rs"
+[dependencies]
+ava-config = { path = "../ava-config" }
+ava-core = { path = "../ava-core" }
+ava-generation = { path = "../ava-generation" }
+ava-storage = { path = "../ava-storage" }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
