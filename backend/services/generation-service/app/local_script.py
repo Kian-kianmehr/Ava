@@ -276,7 +276,12 @@ def local_persian_script(req: dict[str, Any]) -> str:
     dialogue = _is_dialogue(req)
     target_words = max(380, int(duration * 22))
     seed = _match_seed(topic)
-    sections = seed if seed is not None else _generic_sections(topic)
+    if seed is None:
+        raise RuntimeError(
+            "محتوای محلیِ تأییدشده برای این موضوع آماده نیست؛ "
+            "برای جلوگیری از تولید متن عمومی و ساختگی، تولید متوقف شد."
+        )
+    sections = seed
 
     if duration <= 20:
         max_sections, max_paras = min(len(sections), 8), 4
