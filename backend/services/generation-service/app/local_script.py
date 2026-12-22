@@ -274,7 +274,6 @@ def local_persian_script(req: dict[str, Any]) -> str:
     tone = (req.get("tone") or "هوشمند، روان و خودمانی").strip()
     fmt = (req.get("format") or "مستند").strip()
     dialogue = _is_dialogue(req)
-    target_words = max(380, int(duration * 22))
     seed = _match_seed(topic)
     if seed is None:
         raise RuntimeError(
@@ -312,17 +311,6 @@ def local_persian_script(req: dict[str, Any]) -> str:
         parts.append("جمع‌بندی: پاسخ اصلی را گفتیم، سازوکار را روشن کردیم و محدودیت‌ها را پنهان نکردیم.")
         script = "\n\n".join(parts)
 
-    elaborations = [
-        f"اگر بخواهیم «{topic}» را در یک تصویر ذهنی نگه داریم، باید علت مرکزی را از جزئیات فرعی جدا کنیم.",
-        "شنونده وقتی مسیر استدلال را ببیند بهتر به‌خاطر می‌سپارد تا وقتی فقط فهرست واژه‌های تخصصی بشنود.",
-        "هر ادعای مهم باید یا با مثال ملموس یا با اشاره به نوع شواهد همراه شود.",
-        "مرز دانسته و ندانسته را گفتن، اعتماد می‌سازد؛ قطعیت جعلی اعتماد را از بین می‌برد.",
-        "در پایان، یک معیار عملی ساده بهتر از ده توصیه مبهم است.",
-        "اگر دو توضیح رقیب دارید، بگویید کدام برای شرایط رایج‌تر قوی‌تر است و چرا.",
-        "جزئیات فنی وقتی مفیدند که به همان سؤال اول شنونده وصل شوند.",
-        "روایت خوب از پاسخ مستقیم شروع می‌کند و بعد لایه به لایه عمق می‌دهد.",
-    ]
-
     def _dedupe(text: str) -> str:
         parts2 = []
         seen: set[str] = set()
@@ -335,11 +323,4 @@ def local_persian_script(req: dict[str, Any]) -> str:
             parts2.append(p)
         return "\n\n".join(parts2)
 
-    script = _dedupe(script)
-    ei = 0
-    while _word_count(script) < target_words and ei < len(elaborations):
-        script = script + "\n\n" + elaborations[ei]
-        ei += 1
-        script = _dedupe(script)
-
-    return script
+    return _dedupe(script)
