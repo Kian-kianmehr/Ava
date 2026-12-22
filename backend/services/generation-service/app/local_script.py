@@ -282,12 +282,9 @@ def local_persian_script(req: dict[str, Any]) -> str:
         )
     sections = seed
 
-    if duration <= 20:
-        max_sections, max_paras = min(len(sections), 8), 4
-    elif duration <= 30:
-        max_sections, max_paras = min(len(sections), 10), 4
-    else:
-        max_sections, max_paras = min(len(sections), 12), 5
+    # This is a compact emergency seed, never a duration-padding substitute
+    # for researched generation. Keep its size independent of requested duration.
+    max_sections, max_paras = min(len(sections), 5), 4
     chosen = sections[:max_sections]
 
     if dialogue:
