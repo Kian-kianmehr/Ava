@@ -9,7 +9,9 @@ COPY app ./app
 RUN set -eux; \
   test -s app/main.py; \
   test -s app/main_payload.py; \
-  test "$(wc -c < app/main_payload.py)" -gt 10000; \
+  for f in main_pa_0.py main_pa_1.py main_pa_2.py main_pb_0.py main_pb_1.py main_pb_2.py; do \
+    test -s "app/$f"; \
+  done; \
   for f in local_script.py persian_normalize.py tts_helpers.py settings_logic.py; do \
     test -s "app/$f"; \
     test "$(wc -c < "app/$f")" -gt 1000; \

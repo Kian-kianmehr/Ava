@@ -1,14 +1,22 @@
-# auto-generated: combines part files
+# auto-generated payload assembler
 from pathlib import Path
 import importlib.util
 
-def _load_part(name):
+def _load(name):
     p = Path(__file__).with_name(name)
     spec = importlib.util.spec_from_file_location(name, p)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
-_a = _load_part("main_payload_a.py")
-_b = _load_part("main_payload_b.py")
-PAYLOAD = _a.PART_A + _b.PART_B
+def _get(mod, attr):
+    return getattr(mod, attr)
+
+parts = []
+for i in range(3):
+    m = _load(f"main_pa_{i}.py")
+    parts.append(_get(m, f"C{i}"))
+for i in range(3):
+    m = _load(f"main_pb_{i}.py")
+    parts.append(_get(m, f"D{i}"))
+PAYLOAD = "".join(parts)
