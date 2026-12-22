@@ -1,4 +1,4 @@
-"""AVA Generation Service — full AI path + free local fallback (v1.9.3).
+"""AVA Generation Service — full AI path + free local fallback (v1.9.13).
 Keeps OpenAI / Ava-Agent / ElevenLabs when configured.
 Free path: local_persian_script + basic tashkeel + Edge TTS (or gTTS).
 """
